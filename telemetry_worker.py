@@ -7,14 +7,14 @@ import time
 import urllib.error
 import urllib.request
 
-PB_URL = "http://localhost:8093"
+from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
+
+PB_URL = TRANSIT_URL
 MJT_WEB_URL = "https://mjt.trans.my.id/pis/web"
 OPEN_METEO_URL = (
     "https://api.open-meteo.com/v1/forecast"
     "?latitude=-6.9147&longitude=107.6098&current=temperature_2m,precipitation,weather_code"
 )
-ADMIN_EMAIL = "admin@transitku.id"
-ADMIN_PASS = "bukan123456"
 UPDATE_INTERVAL_SEC = 15
 
 def pb_req(method, path, data=None, token=None):

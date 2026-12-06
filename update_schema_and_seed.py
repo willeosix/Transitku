@@ -2,10 +2,8 @@ import json
 import urllib.error
 import urllib.request
 
-TRANSIT_URL = "http://localhost:8093"
-ACCOUNT_URL = "http://localhost:8094"
-ADMIN_EMAIL = "admin@transitku.id"
-ADMIN_PASS = "bukan123456"
+from pb_config import ACCOUNT_URL, ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
+
 
 def pb_req(base_url, method, path, data=None, token=None):
     headers = {"Content-Type": "application/json"}

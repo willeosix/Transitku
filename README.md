@@ -101,21 +101,31 @@ curl -X GET "https://aglio.stei.site/api/v1/corridors?filter=(student_friendly=t
 
 ## 5. Panduan Deployment Backend di STB
 
-1. Salin `.env.example` menjadi `.env` dan isi `TUNNEL_TOKEN` Cloudflare.
+1. Salin `.env.example` menjadi `.env`, lalu isi:
+   - `TUNNEL_TOKEN` Cloudflare (hanya untuk tunnel, langkah 6);
+   - `PB_ADMIN_EMAIL` dan `PB_ADMIN_PASSWORD` untuk superuser PocketBase. Password minimal 10 karakter, tanpa `"` dan `\`.
+
+   `.env` tidak ikut di-commit. Semua script Python dan `seed_transitku.sh` membaca kredensial admin dari file ini.
 2. Jalankan kontainer microservice:
    ```bash
    docker compose up -d --build
    ```
-3. Sinkronkan skema PocketBase dan data live Metro Jabar Trans:
+3. Buat superuser di kedua PocketBase dengan nilai dari `.env`:
+   ```bash
+   set -a; . ./.env; set +a
+   docker compose exec transit-service pocketbase superuser upsert "$PB_ADMIN_EMAIL" "$PB_ADMIN_PASSWORD" --dir=/pb_data
+   docker compose exec account-service pocketbase superuser upsert "$PB_ADMIN_EMAIL" "$PB_ADMIN_PASSWORD" --dir=/pb_data
+   ```
+4. Sinkronkan skema PocketBase dan data live Metro Jabar Trans:
    ```bash
    python3 update_schema_and_seed.py
    python3 sync_mjt_bandung.py
    ```
-4. Jalankan worker telemetri live di background:
+5. Jalankan worker telemetri live di background:
    ```bash
    nohup python3 telemetry_worker.py > telemetry_worker.log 2>&1 </dev/null &
    ```
-5. Nyalakan Cloudflare Tunnel permanen:
+6. Nyalakan Cloudflare Tunnel permanen:
    ```bash
    docker compose --profile tunnel up -d
    ```

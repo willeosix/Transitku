@@ -4,10 +4,10 @@ import math
 import re
 import urllib.request
 
-PB_URL = "http://localhost:8093"
+from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
+
+PB_URL = TRANSIT_URL
 MJT_WEB_URL = "https://mjt.trans.my.id/pis/web"
-ADMIN_EMAIL = "admin@transitku.id"
-ADMIN_PASS = "bukan123456"
 
 STUDENT_FRIENDLY_KORS = {"K2", "K3", "K4", "K5", "FD-1", "FD-2"}
 

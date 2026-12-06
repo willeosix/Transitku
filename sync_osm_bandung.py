@@ -3,7 +3,9 @@ import math
 import urllib.parse
 import urllib.request
 
-PB_URL = "http://localhost:8093"
+from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
+
+PB_URL = TRANSIT_URL
 OVERPASS_URLS = [
     "https://overpass-api.de/api/interpreter",
     "https://overpass.kumi.systems/api/interpreter",
@@ -70,7 +72,7 @@ def main():
     auth = pb_req(
         "POST",
         "/api/collections/_superusers/auth-with-password",
-        {"identity": "admin@transitku.id", "password": "bukan123456"},
+        {"identity": ADMIN_EMAIL, "password": ADMIN_PASS},
     )
     token = auth["token"]
 

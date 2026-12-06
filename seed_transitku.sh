@@ -1,17 +1,32 @@
 #!/bin/sh
 set -e
 
-TRANSIT_URL="http://localhost:8093"
-ACCOUNT_URL="http://localhost:8094"
+# Admin credentials come from the environment or from .env next to this script (see .env.example).
+ENV_FILE="$(dirname "$0")/.env"
+read_env() {
+  # if/fi instead of && so a missing .env does not trip `set -e`
+  if [ -f "$ENV_FILE" ]; then
+    sed -n "s/^$1=//p" "$ENV_FILE" | tail -n 1 | tr -d "\"'\r"
+  fi
+}
+PB_ADMIN_EMAIL="${PB_ADMIN_EMAIL:-$(read_env PB_ADMIN_EMAIL)}"
+PB_ADMIN_PASSWORD="${PB_ADMIN_PASSWORD:-$(read_env PB_ADMIN_PASSWORD)}"
+if [ -z "$PB_ADMIN_EMAIL" ] || [ -z "$PB_ADMIN_PASSWORD" ]; then
+  echo "Missing PB_ADMIN_EMAIL or PB_ADMIN_PASSWORD. Set them in the environment or in .env (see .env.example)."
+  exit 1
+fi
+
+TRANSIT_URL="${TRANSIT_URL:-http://localhost:8093}"
+ACCOUNT_URL="${ACCOUNT_URL:-http://localhost:8094}"
 GATEWAY_URL="http://localhost/api/v1"
 
 echo "1. Login superuser transit-service..."
 TOKEN=$(curl -s -X POST "$TRANSIT_URL/api/collections/_superusers/auth-with-password" \
   -H "Content-Type: application/json" \
-  -d '{"identity":"admin@transitku.id","password":"bukan123456"}' | grep -o '"token":"[^"]*' | cut -d'"' -f4)
+  -d "{\"identity\":\"$PB_ADMIN_EMAIL\",\"password\":\"$PB_ADMIN_PASSWORD\"}" | grep -o '"token":"[^"]*' | cut -d'"' -f4)
 
 if [ -z "$TOKEN" ]; then
-  echo "Gagal login superuser. Pastikan superuser admin@transitku.id sudah dibuat."
+  echo "Gagal login superuser. Pastikan superuser $PB_ADMIN_EMAIL sudah dibuat dan password di .env benar."
   exit 1
 fi
 
