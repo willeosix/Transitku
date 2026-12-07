@@ -6,10 +6,10 @@ info:
     API Microservice Pemantau Posisi dan Kapasitas Transportasi Umum Real-Time
     untuk integrasi aplikasi mobile dan layanan lintas kelompok (Tourism & Education).
 servers:
-  - url: https://transitku.stei.fun/api/v1
-    description: Production Server (STB via Cloudflare Tunnel K01)
-  - url: https://transitku.stei.site/api/v1
-    description: Production Server (STB via Cloudflare Tunnel K02)
+  - url: https://aglio.stei.site/api/v1
+    description: Production Server (STB via Cloudflare Tunnel)
+  - url: http://localhost/api/v1
+    description: Local development (docker compose)
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -91,7 +91,10 @@ paths:
           schema: { type: string, example: "corridor" }
       responses:
         '200':
-          description: Daftar halte beserta koordinat dan landmark sekitar
+          description: >-
+            Daftar halte beserta koordinat dan landmark sekitar. Setiap halte melayani satu arah:
+            `toward` berisi terminal tujuan arah tersebut, `sequence` urutan halte pada arah itu.
+            Koridor MJT punya dua arah, jadi halte di seberang jalan muncul sebagai record terpisah.
   /vehicles:
     get:
       summary: Posisi armada real-time, load factor, status GREEN/YELLOW/RED, dan ETA
@@ -101,10 +104,17 @@ paths:
           schema: { type: string, example: "(crowd_status='GREEN')" }
         - name: expand
           in: query
-          schema: { type: string, example: "corridor" }
+          schema: { type: string, example: "corridor,next_stop" }
       responses:
         '200':
-          description: Daftar telemetri armada aktif
+          description: >-
+            Daftar telemetri armada aktif. `toward` berisi arah bus dari operator. `next_stop`
+            (relasi ke stops, bisa kosong) adalah halte berikutnya pada arah itu; kosong bila arah
+            tidak diketahui atau bus sudah melewati halte terakhir. `eta_next_stop_min` adalah
+            perkiraan menit ke `next_stop` dari jarak dan kecepatan GPS; bernilai 0 bila `next_stop`
+            kosong (PocketBase menyimpan angka kosong sebagai 0), jadi klien harus memeriksa
+            `next_stop` sebelum menampilkan ETA. `load_factor` dan `crowd_status` adalah perkiraan model (jam, cuaca), bukan
+            hitungan penumpang.
   /crowd-reports:
     get:
       summary: Daftar laporan kondisi kepadatan lapangan dari penumpang

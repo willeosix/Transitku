@@ -81,7 +81,29 @@ def main():
                 "name": "facilities",
                 "type": "text",
                 "required": False,
-            }
+            },
+            # Direction of travel this stop serves (the route's terminal), e.g. "Alun-Alun Bandung".
+            {"name": "toward", "type": "text", "required": False},
+        ],
+    )
+
+    stops_col_id = pb_req(TRANSIT_URL, "GET", "/api/collections/stops", token=t_token)["id"]
+    ensure_fields(
+        TRANSIT_URL,
+        t_token,
+        "vehicles",
+        [
+            # Direction of travel reported by the operator; matches stops.toward.
+            {"name": "toward", "type": "text", "required": False},
+            # Next stop ahead in that direction; empty at the end of the route or when unknown.
+            {
+                "name": "next_stop",
+                "type": "relation",
+                "collectionId": stops_col_id,
+                "maxSelect": 1,
+                "cascadeDelete": False,
+                "required": False,
+            },
         ],
     )
 

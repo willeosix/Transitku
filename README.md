@@ -40,8 +40,8 @@ TransitKu menerapkan pola arsitektur **Microservice dengan Database-per-Service*
 ```
 
 ### Bounded Context yang Diimplementasikan
-1. **Jaringan Rute (`corridors`, `stops`)**: Menyimpan 8 koridor aktif Metro Jabar Trans (`K1`–`K6`, `FD-1`, `FD-2`) lengkap dengan warna rute, *encoded polyline*, tarif, jam operasional, atribut `student_friendly`, serta 202 shelter resmi berklasifikasi zona (`tourism`, `campus`, `general`).
-2. **Pemantauan Armada & Estimasi Kedatangan (`vehicles`)**: Menyimpan koordinat GPS live 32 armada bus Metro Jabar Trans (disinkronkan tiap 15 detik), kapasitas maksimal, jumlah penumpang, `load_factor`, status kepadatan tiga warna (`<50%` `GREEN`, `50–80%` `YELLOW`, `>80%` `RED`), `eta_next_stop_min`, dan `headway_min`.
+1. **Jaringan Rute (`corridors`, `stops`)**: Menyimpan 8 koridor aktif Metro Jabar Trans (`K1`–`K6`, `FD-1`, `FD-2`) lengkap dengan warna rute, *encoded polyline*, tarif, jam operasional, atribut `student_friendly`, serta shelter resmi untuk kedua arah tiap koridor (sekitar 390, field `toward` dan `sequence` per arah) berklasifikasi zona (`tourism`, `campus`, `general`).
+2. **Pemantauan Armada & Estimasi Kedatangan (`vehicles`)**: Menyimpan koordinat GPS live 32 armada bus Metro Jabar Trans (disinkronkan tiap 15 detik), kapasitas maksimal, jumlah penumpang, `load_factor`, status kepadatan tiga warna (`<50%` `GREEN`, `50–80%` `YELLOW`, `>80%` `RED`), arah bus (`toward`), halte berikutnya pada arah itu (`next_stop`), `eta_next_stop_min` ke halte tersebut, dan `headway_min`. Kepadatan adalah perkiraan model (jam dan cuaca) karena operator tidak menyediakan hitungan penumpang. Logika halte berikutnya dan ETA ada di `transit_logic.py` (uji: `python -m unittest test_transit_logic`).
 3. **Laporan Warga (`crowd_reports`)**: Menampung laporan lapangan dari komuter (`FULL`, `QUEUE`, `TRAFFIC`), status kepadatan, koordinat GPS pelapor, dan `trust_score`.
 4. **Identitas & Akses (`users` & Nginx Gateway)**: Autentikasi pengguna mobile via Bearer JWT, sinkronisasi `favorite_corridors`, serta otorisasi lintas kelompok via header `X-API-Key`.
 
@@ -112,15 +112,18 @@ curl -X GET "https://aglio.stei.site/api/v1/corridors?filter=(student_friendly=t
    ```
 3. Buat superuser di kedua PocketBase dengan nilai dari `.env`:
    ```bash
-   set -a; . ./.env; set +a
-   docker compose exec transit-service pocketbase superuser upsert "$PB_ADMIN_EMAIL" "$PB_ADMIN_PASSWORD" --dir=/pb_data
-   docker compose exec account-service pocketbase superuser upsert "$PB_ADMIN_EMAIL" "$PB_ADMIN_PASSWORD" --dir=/pb_data
+   python3 create_superusers.py
    ```
-4. Sinkronkan skema PocketBase dan data live Metro Jabar Trans:
+   Script ini membaca `.env` dengan cara yang sama seperti script lain, jadi akhir baris Windows (CRLF) atau tanda kutip di `.env` tidak membuat password tersimpan berbeda. Jangan memakai `. ./.env` di shell untuk langkah ini: dengan `.env` ber-CRLF, password ikut membawa karakter `\r` dan login script gagal.
+4. Sinkronkan skema PocketBase dan data live Metro Jabar Trans. `import_schema.py` hanya perlu untuk PocketBase yang masih kosong (instalasi baru); aman dijalankan ulang karena tidak menghapus collection.
    ```bash
+   python3 import_schema.py
    python3 update_schema_and_seed.py
    python3 sync_mjt_bandung.py
    ```
+   `update_schema_and_seed.py` menulis ulang `pb_schema/transit_collections.json` dari server, sehingga `git diff` bisa menunjukkan perubahan format saja. Periksa `git diff pb_schema` sebelum commit. Jangan memakai `git checkout` untuk membuangnya bila ada perubahan skema yang belum di-commit, karena perubahan itu ikut hilang. Jalankan `sync_mjt_bandung.py` setelah skema diperbarui, karena data halte dua arah dan field `toward` diisi oleh sync ini.
+
+   Untuk pengembangan di laptop, langkah yang sama berlaku tanpa langkah 6 (tunnel). API lokal ada di `http://localhost/api/v1`; app diarahkan ke sana lewat `mobile/.env.local` (lihat `mobile/.env.example`).
 5. Jalankan worker telemetri live di background:
    ```bash
    nohup python3 telemetry_worker.py > telemetry_worker.log 2>&1 </dev/null &

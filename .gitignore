@@ -3,3 +3,5 @@ pb_data/
 *.db
 *.db-shm
 *.db-wal
+__pycache__/
+telemetry_worker.log

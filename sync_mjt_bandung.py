@@ -88,11 +88,15 @@ def main():
     if not routes:
         raise RuntimeError("MJT json_getRoutes kosong")
 
+    # Each corridor has one route per direction. The longest one supplies the corridor
+    # metadata; every route supplies its own stops (see the stops loop below).
     best_by_kor = {}
+    routes_by_kor = {}
     for r in routes:
         kor = str(r.get("kor", "")).strip()
         if not kor:
             continue
+        routes_by_kor.setdefault(kor, []).append(r)
         prev = best_by_kor.get(kor)
         if not prev or len(r.get("shelters", [])) > len(prev.get("shelters", [])):
             best_by_kor[kor] = r
@@ -131,40 +135,44 @@ def main():
             created = pb_req("POST", "/api/collections/corridors/records", payload, token=token)
             corridor_ids[kor] = created["id"]
 
+    # Vehicles reference stops (next_stop), so remove them before the stops.
+    existing_vehicles = pb_req("GET", "/api/collections/vehicles/records?perPage=300", token=token).get("items", [])
+    for v in existing_vehicles:
+        pb_req("DELETE", f"/api/collections/vehicles/records/{v['id']}", token=token)
+
     existing_stops = pb_req("GET", "/api/collections/stops/records?perPage=1000", token=token).get("items", [])
     for s in existing_stops:
         pb_req("DELETE", f"/api/collections/stops/records/{s['id']}", token=token)
 
     stop_count = 0
-    for kor, r in best_by_kor.items():
+    for kor, kor_routes in routes_by_kor.items():
         cid = corridor_ids[kor]
-        for seq, sh in enumerate(r.get("shelters", []), start=1):
-            lat = sh.get("latitude")
-            lon = sh.get("longitude")
-            sname = str(sh.get("nama_selter") or "").strip()
-            if lat is None or lon is None or not sname:
-                continue
-            lat_f, lon_f = float(lat), float(lon)
-            pb_req(
-                "POST",
-                "/api/collections/stops/records",
-                {
-                    "name": sname,
-                    "corridor": cid,
-                    "sequence": seq,
-                    "latitude": round(lat_f, 6),
-                    "longitude": round(lon_f, 6),
-                    "zone_tag": detect_zone(sname, lat_f, lon_f),
-                    "nearby_landmark": f"Shelter Metro Jabar Trans {kor}",
-                    "facilities": str(sh.get("kategori") or "Shelter Resmi MJT"),
-                },
-                token=token,
-            )
-            stop_count += 1
-
-    existing_vehicles = pb_req("GET", "/api/collections/vehicles/records?perPage=300", token=token).get("items", [])
-    for v in existing_vehicles:
-        pb_req("DELETE", f"/api/collections/vehicles/records/{v['id']}", token=token)
+        for r in kor_routes:
+            toward = str(r.get("toward") or "").strip()
+            for seq, sh in enumerate(r.get("shelters", []), start=1):
+                lat = sh.get("latitude")
+                lon = sh.get("longitude")
+                sname = str(sh.get("nama_selter") or "").strip()
+                if lat is None or lon is None or not sname:
+                    continue
+                lat_f, lon_f = float(lat), float(lon)
+                pb_req(
+                    "POST",
+                    "/api/collections/stops/records",
+                    {
+                        "name": sname,
+                        "corridor": cid,
+                        "sequence": seq,
+                        "latitude": round(lat_f, 6),
+                        "longitude": round(lon_f, 6),
+                        "zone_tag": detect_zone(sname, lat_f, lon_f),
+                        "nearby_landmark": f"Shelter Metro Jabar Trans {kor}",
+                        "facilities": str(sh.get("kategori") or "Shelter Resmi MJT"),
+                        "toward": toward,
+                    },
+                    token=token,
+                )
+                stop_count += 1
 
     buses_by_kor = {}
     for b in buses:
@@ -201,7 +209,9 @@ def main():
                     "passenger_count": int(round(40 * init_load / 100)),
                     "load_factor": init_load,
                     "crowd_status": status,
-                    "eta_next_stop_min": 2 + (slot - 1) * 7,
+                    # filled by telemetry_worker.py on its first cycle
+                    "eta_next_stop_min": None,
+                    "toward": str(b.get("toward") or "").strip(),
                     "headway_min": 8,
                 },
                 token=token,
