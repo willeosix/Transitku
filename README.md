@@ -54,7 +54,7 @@ Base URL Publik: **`https://aglio.stei.site/api/v1`** (Indeks Gateway: **`https:
 
 | Method | Endpoint | Autentikasi | Deskripsi |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/health` | Publik | Memeriksa status kesehatan gateway |
+| `GET` | `/health` | Publik | Status gateway dan transit-service, serta umur data bus live (`ok` / `stale` / `down`) |
 | `POST` | `/auth/register` | Publik | Mendaftarkan akun pengguna mobile baru |
 | `POST` | `/auth/login` | Publik | Login pengguna untuk memperoleh token JWT |
 | `GET` / `PATCH` | `/users/:id` | `Bearer JWT` | Membaca & menyinkronkan `favorite_corridors` pemilik akun |

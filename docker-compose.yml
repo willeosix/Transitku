@@ -53,7 +53,9 @@ services:
     ports:
       - "80:80"
     volumes:
-      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # The whole folder, not one file: a single-file mount keeps the old file after git pull
+      # replaces it, and a changed mount makes compose recreate the gateway on `up -d`.
+      - ./gateway:/etc/nginx/conf.d:ro
     depends_on:
       - transit-service
       - account-service

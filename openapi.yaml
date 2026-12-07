@@ -26,11 +26,19 @@ security:
 paths:
   /health:
     get:
-      summary: Cek status kesehatan API Gateway
+      summary: Cek status gateway, transit-service, dan umur data bus live
       security: []
       responses:
         '200':
-          description: Gateway aktif
+          description: >-
+            transit-service aktif. `status` bernilai `ok` (data bus diperbarui dalam 120 detik
+            terakhir), `stale` (data bus lebih tua dari itu; posisi di peta membeku), atau `no_data`.
+            `vehicles_updated` adalah waktu update bus terakhir (ISO 8601), `data_age_sec` umurnya.
+          content:
+            application/json:
+              example: { status: ok, service: transitku, group: Aglio, transit: ok, vehicles_updated: "2026-12-07T11:16:37.833Z", data_age_sec: 4 }
+        '503':
+          description: transit-service tidak bisa dihubungi (`status` = `down`).
   /auth/register:
     post:
       summary: Registrasi pengguna aplikasi mobile baru
@@ -95,6 +103,9 @@ paths:
             Daftar halte beserta koordinat dan landmark sekitar. Setiap halte melayani satu arah:
             `toward` berisi terminal tujuan arah tersebut, `sequence` urutan halte pada arah itu.
             Koridor MJT punya dua arah, jadi halte di seberang jalan muncul sebagai record terpisah.
+            `id` halte tetap sama antar sinkronisasi (halte di-update, bukan dibuat ulang), jadi
+            aman disimpan sebagai referensi. `id` hanya berubah bila operator menghapus atau
+            mengganti nama halte.
   /vehicles:
     get:
       summary: Posisi armada real-time, load factor, status GREEN/YELLOW/RED, dan ETA
@@ -114,7 +125,9 @@ paths:
             perkiraan menit ke `next_stop` dari jarak dan kecepatan GPS; bernilai 0 bila `next_stop`
             kosong (PocketBase menyimpan angka kosong sebagai 0), jadi klien harus memeriksa
             `next_stop` sebelum menampilkan ETA. `load_factor` dan `crowd_status` adalah perkiraan model (jam, cuaca), bukan
-            hitungan penumpang.
+            hitungan penumpang. `updated` adalah waktu terakhir posisi bus ditulis worker (tiap
+            sekitar 15 detik); bila jauh tertinggal, data bus itu sudah basi. `id` bus tetap sama
+            selama nomor polisinya masih termasuk bus yang disinkronkan.
   /crowd-reports:
     get:
       summary: Daftar laporan kondisi kepadatan lapangan dari penumpang

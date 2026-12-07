@@ -183,6 +183,8 @@ def main():
                 "cascadeDelete": False,
                 "required": False,
             },
+            # Time of the last write by the telemetry worker, so clients can tell stale positions.
+            {"name": "updated", "type": "autodate", "onCreate": True, "onUpdate": True},
         ],
     )
 
