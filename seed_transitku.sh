@@ -78,11 +78,11 @@ V3=$(curl -s -X POST "$TRANSIT_URL/api/collections/vehicles/records" \
 echo "5. Menambahkan data Laporan Kepadatan Penumpang (Crowd Reports)..."
 curl -s -X POST "$TRANSIT_URL/api/collections/crowd_reports/records" \
   -H "Content-Type: application/json" -H "Authorization: $TOKEN" \
-  -d "{\"vehicle\":\"$V1\",\"stop\":\"$S1\",\"reporter_name\":\"Raka Komuter\",\"reported_status\":\"GREEN\",\"note\":\"Armada baru berangkat dari Stasiun Hall, kursi masih banyak kosong.\",\"is_verified\":true}" > /dev/null
+  -d "{\"vehicle\":\"$V1\",\"stop\":\"$S1\",\"reporter_name\":\"Raka Komuter\",\"reported_status\":\"GREEN\",\"note\":\"(Contoh) Armada baru berangkat dari Stasiun Hall, kursi masih banyak kosong.\",\"is_verified\":false}" > /dev/null
 
 curl -s -X POST "$TRANSIT_URL/api/collections/crowd_reports/records" \
   -H "Content-Type: application/json" -H "Authorization: $TOKEN" \
-  -d "{\"vehicle\":\"$V3\",\"stop\":\"$S1\",\"reporter_name\":\"Nadia Mahasiswa\",\"reported_status\":\"RED\",\"note\":\"Bus penuh sesak jam pulang kerja, disarankan tunggu armada berikutnya 10 menit lagi.\",\"is_verified\":true}" > /dev/null
+  -d "{\"vehicle\":\"$V3\",\"stop\":\"$S1\",\"reporter_name\":\"Nadia Mahasiswa\",\"reported_status\":\"RED\",\"note\":\"(Contoh) Bus penuh sesak jam pulang kerja, disarankan tunggu armada berikutnya 10 menit lagi.\",\"is_verified\":false}" > /dev/null
 
 echo "6. Membuat akun demo pengguna mobile (demo@transitku.id)..."
 curl -s -X POST "$GATEWAY_URL/auth/register" \

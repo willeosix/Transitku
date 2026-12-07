@@ -1,5 +1,6 @@
 import json
 import urllib.error
+import urllib.parse
 import urllib.request
 
 from pb_config import ACCOUNT_URL, ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
@@ -52,6 +53,34 @@ def ensure_fields(base_url, token, collection_name, required_fields, rules=None)
         print(f"Updated collection {collection_name} on {base_url}")
     else:
         print(f"Collection {collection_name} on {base_url} already up to date")
+
+# Public demo account for graders and teammates, documented in README section 3. Not a secret.
+DEMO_USER = {
+    "name": "Demo Komuter ITB",
+    "email": "demo@transitku.id",
+    "password": "transitku123",
+}
+
+def ensure_demo_user(token):
+    query = urllib.parse.quote(f"email='{DEMO_USER['email']}'")
+    found = pb_req(ACCOUNT_URL, "GET", f"/api/collections/users/records?filter=({query})", token=token)
+    if found.get("items"):
+        print(f"Demo user {DEMO_USER['email']} already exists")
+        return
+    pb_req(
+        ACCOUNT_URL,
+        "POST",
+        "/api/collections/users/records",
+        {
+            "name": DEMO_USER["name"],
+            "email": DEMO_USER["email"],
+            "password": DEMO_USER["password"],
+            "passwordConfirm": DEMO_USER["password"],
+            "verified": True,
+        },
+        token=token,
+    )
+    print(f"Created demo user {DEMO_USER['email']}")
 
 def main():
     t_token = auth_superuser(TRANSIT_URL)
@@ -142,6 +171,7 @@ def main():
             "updateRule": "id = @request.auth.id",
         },
     )
+    ensure_demo_user(a_token)
 
     corridors_res = pb_req(TRANSIT_URL, "GET", "/api/collections/corridors/records?perPage=50", token=t_token)
     by_code = {c["code"]: c for c in corridors_res.get("items", [])}

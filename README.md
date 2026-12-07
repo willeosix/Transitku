@@ -121,7 +121,7 @@ curl -X GET "https://aglio.stei.site/api/v1/corridors?filter=(student_friendly=t
    python3 update_schema_and_seed.py
    python3 sync_mjt_bandung.py
    ```
-   `update_schema_and_seed.py` menulis ulang `pb_schema/transit_collections.json` dari server, sehingga `git diff` bisa menunjukkan perubahan format saja. Periksa `git diff pb_schema` sebelum commit. Jangan memakai `git checkout` untuk membuangnya bila ada perubahan skema yang belum di-commit, karena perubahan itu ikut hilang. Jalankan `sync_mjt_bandung.py` setelah skema diperbarui, karena data halte dua arah dan field `toward` diisi oleh sync ini.
+   `update_schema_and_seed.py` juga membuat akun demo (`demo@transitku.id`, bagian 3) bila belum ada, sehingga instalasi baru langsung bisa login dan mengirim laporan. Script ini menulis ulang `pb_schema/transit_collections.json` dari server, sehingga `git diff` bisa menunjukkan perubahan format saja. Periksa `git diff pb_schema` sebelum commit. Jangan memakai `git checkout` untuk membuangnya bila ada perubahan skema yang belum di-commit, karena perubahan itu ikut hilang. Jalankan `sync_mjt_bandung.py` setelah skema diperbarui, karena data halte dua arah dan field `toward` diisi oleh sync ini.
 
    Untuk pengembangan di laptop, langkah yang sama berlaku tanpa langkah 6 (tunnel). API lokal ada di `http://localhost/api/v1`; app diarahkan ke sana lewat `mobile/.env.local` (lihat `mobile/.env.example`).
 5. Worker telemetri (posisi bus, `next_stop`, ETA tiap 15 detik) berjalan sebagai service `telemetry-worker` di `docker-compose.yml` dan sudah ikut menyala di langkah 2. Setelah langkah 4, jalankan ulang agar worker memuat halte terbaru, lalu cek lognya:
