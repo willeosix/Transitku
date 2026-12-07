@@ -25,6 +25,24 @@ services:
     networks:
       - transitku_net
 
+  # Live bus positions, next_stop and ETA every 15 s. Restarts on crash and after a host reboot.
+  telemetry-worker:
+    build:
+      context: .
+      dockerfile: worker/Dockerfile
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    environment:
+      # Only the values the worker needs, read by compose from .env.
+      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:?set PB_ADMIN_EMAIL in .env}
+      PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD:?set PB_ADMIN_PASSWORD in .env}
+      TRANSIT_URL: http://transit-service:8090
+    depends_on:
+      - transit-service
+    networks:
+      - transitku_net
+
   gateway:
     image: nginx:1.28-alpine
     restart: unless-stopped

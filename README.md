@@ -124,10 +124,13 @@ curl -X GET "https://aglio.stei.site/api/v1/corridors?filter=(student_friendly=t
    `update_schema_and_seed.py` menulis ulang `pb_schema/transit_collections.json` dari server, sehingga `git diff` bisa menunjukkan perubahan format saja. Periksa `git diff pb_schema` sebelum commit. Jangan memakai `git checkout` untuk membuangnya bila ada perubahan skema yang belum di-commit, karena perubahan itu ikut hilang. Jalankan `sync_mjt_bandung.py` setelah skema diperbarui, karena data halte dua arah dan field `toward` diisi oleh sync ini.
 
    Untuk pengembangan di laptop, langkah yang sama berlaku tanpa langkah 6 (tunnel). API lokal ada di `http://localhost/api/v1`; app diarahkan ke sana lewat `mobile/.env.local` (lihat `mobile/.env.example`).
-5. Jalankan worker telemetri live di background:
+5. Worker telemetri (posisi bus, `next_stop`, ETA tiap 15 detik) berjalan sebagai service `telemetry-worker` di `docker-compose.yml` dan sudah ikut menyala di langkah 2. Setelah langkah 4, jalankan ulang agar worker memuat halte terbaru, lalu cek lognya:
    ```bash
-   nohup python3 telemetry_worker.py > telemetry_worker.log 2>&1 </dev/null &
+   docker compose up -d --build telemetry-worker
+   docker compose restart telemetry-worker
+   docker compose logs -f telemetry-worker
    ```
+   Log normal berisi `Synced ... live MJT vehicles` tiap sekitar 15 detik. Dengan `restart: unless-stopped`, Docker menyalakan ulang worker bila crash (misalnya PocketBase belum siap) dan setelah host reboot, selama service Docker sendiri menyala saat boot (`sudo systemctl enable docker` di STB). Kredensial diambil compose dari `.env` (`PB_ADMIN_EMAIL`, `PB_ADMIN_PASSWORD`). Worker lama yang dijalankan dengan `nohup` harus dimatikan dulu (`pkill -f telemetry_worker.py`) agar tidak ada dua worker.
 6. Nyalakan Cloudflare Tunnel permanen:
    ```bash
    docker compose --profile tunnel up -d
