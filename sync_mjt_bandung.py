@@ -118,7 +118,8 @@ def main():
 
         payload = {
             "code": kor,
-            "name": f"Metro Jabar Trans {kor} · {route_label}",
+            # The source mixes "-" and "–" between terminals; " - " never occurs inside a place name.
+            "name": f"Metro Jabar Trans {kor}: {route_label.replace(' - ', ' – ')}",
             "mode": "Bus Kota",
             "origin": origin,
             "destination": destination,
