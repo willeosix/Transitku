@@ -123,19 +123,35 @@ paths:
           description: Daftar laporan komuter
     post:
       summary: Kirim laporan kondisi kepadatan armada dari lapangan
+      description: >-
+        Wajib login: token Bearer diperiksa ke account-service, X-API-Key saja tidak cukup.
+        Maksimal 2 laporan per menit per klien. `trust_score` dan `is_verified` diisi server
+        (GPS di Bandung 90, di luar Bandung 55, tanpa GPS 75; `is_verified` selalu false);
+        nilai dari klien diabaikan.
+      security:
+        - BearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [vehicle, reported_status]
+              required: [report_type]
               properties:
-                vehicle: { type: string }
+                report_type: { type: string, enum: [FULL, QUEUE, TRAFFIC] }
+                vehicle: { type: string, description: "Wajib untuk report_type FULL" }
                 stop: { type: string }
-                reporter_name: { type: string, example: "Penumpang Halte ITB" }
+                reporter_name: { type: string, maxLength: 60, example: "Penumpang Halte ITB" }
                 reported_status: { type: string, enum: [GREEN, YELLOW, RED] }
-                note: { type: string, example: "Bus masih longgar, banyak kursi kosong" }
+                note: { type: string, maxLength: 280, example: "Bus masih longgar, banyak kursi kosong" }
+                latitude: { type: number, description: "Dikirim bersama longitude" }
+                longitude: { type: number, description: "Dikirim bersama latitude" }
       responses:
         '200':
           description: Laporan berhasil tersimpan
+        '400':
+          description: Data laporan tidak valid (pesan menjelaskan field yang salah)
+        '401':
+          description: Token login tidak ada atau tidak valid
+        '429':
+          description: Terlalu banyak laporan dalam waktu singkat

@@ -42,7 +42,7 @@ TransitKu menerapkan pola arsitektur **Microservice dengan Database-per-Service*
 ### Bounded Context yang Diimplementasikan
 1. **Jaringan Rute (`corridors`, `stops`)**: Menyimpan 8 koridor aktif Metro Jabar Trans (`K1`–`K6`, `FD-1`, `FD-2`) lengkap dengan warna rute, *encoded polyline*, tarif, jam operasional, atribut `student_friendly`, serta shelter resmi untuk kedua arah tiap koridor (sekitar 390, field `toward` dan `sequence` per arah) berklasifikasi zona (`tourism`, `campus`, `general`).
 2. **Pemantauan Armada & Estimasi Kedatangan (`vehicles`)**: Menyimpan koordinat GPS live 32 armada bus Metro Jabar Trans (disinkronkan tiap 15 detik), kapasitas maksimal, jumlah penumpang, `load_factor`, status kepadatan tiga warna (`<50%` `GREEN`, `50–80%` `YELLOW`, `>80%` `RED`), arah bus (`toward`), halte berikutnya pada arah itu (`next_stop`), `eta_next_stop_min` ke halte tersebut, dan `headway_min`. Kepadatan adalah perkiraan model (jam dan cuaca) karena operator tidak menyediakan hitungan penumpang. Logika halte berikutnya dan ETA ada di `transit_logic.py` (uji: `python -m unittest test_transit_logic`).
-3. **Laporan Warga (`crowd_reports`)**: Menampung laporan lapangan dari komuter (`FULL`, `QUEUE`, `TRAFFIC`), status kepadatan, koordinat GPS pelapor, dan `trust_score`.
+3. **Laporan Warga (`crowd_reports`)**: Menampung laporan lapangan dari komuter (`FULL`, `QUEUE`, `TRAFFIC`), status kepadatan, koordinat GPS pelapor, dan `trust_score`. Mengirim laporan wajib login (token diperiksa gateway ke account-service) dan dibatasi 2 laporan per menit per klien. Hook PocketBase (`pocketbase/pb_hooks/`) memvalidasi laporan dan menghitung `trust_score` di server; `is_verified` selalu `false` karena belum ada yang memeriksa laporan (uji: `node --test pocketbase/tests/report_rules.test.js`).
 4. **Identitas & Akses (`users` & Nginx Gateway)**: Autentikasi pengguna mobile via Bearer JWT, sinkronisasi `favorite_corridors`, serta otorisasi lintas kelompok via header `X-API-Key`.
 
 ---
@@ -61,7 +61,7 @@ Base URL Publik: **`https://aglio.stei.site/api/v1`** (Indeks Gateway: **`https:
 | `GET` | `/stops` | `X-API-Key` / `Bearer JWT` | Daftar 202 shelter resmi (mendukung `?filter=(zone_tag='tourism')` / `'campus'`) |
 | `GET` | `/vehicles` | `X-API-Key` / `Bearer JWT` | Posisi GPS live 32 armada bus, `load_factor`, status `GREEN`/`YELLOW`/`RED`, dan ETA |
 | `GET` | `/crowd-reports` | `X-API-Key` / `Bearer JWT` | Daftar laporan warga (`?sort=-created&expand=vehicle,stop`) |
-| `POST` | `/crowd-reports` | `X-API-Key` / `Bearer JWT` | Mengirim laporan kepadatan baru dari lapangan |
+| `POST` | `/crowd-reports` | `Bearer JWT` (wajib login) | Mengirim laporan kepadatan baru dari lapangan (maks. 2 per menit) |
 
 ---
 

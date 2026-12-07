@@ -5,10 +5,13 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     cpus: 0.5
+    # Hooks validate crowd reports and set trust_score on the server (pocketbase/pb_hooks).
+    command: ["/usr/local/bin/pocketbase", "serve", "--http=0.0.0.0:8090", "--dir=/pb_data", "--hooksDir=/pb_hooks"]
     ports:
       - "8093:8090"
     volumes:
       - transit_data:/pb_data
+      - ./pocketbase/pb_hooks:/pb_hooks:ro
     networks:
       - transitku_net
 
