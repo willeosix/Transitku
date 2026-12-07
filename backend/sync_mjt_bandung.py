@@ -4,10 +4,11 @@ import math
 import re
 import urllib.request
 
-PB_URL = "http://localhost:8093"
+from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
+from sync_plan import changed_fields, plan_upsert
+
+PB_URL = TRANSIT_URL
 MJT_WEB_URL = "https://mjt.trans.my.id/pis/web"
-ADMIN_EMAIL = "admin@transitku.id"
-ADMIN_PASS = "bukan123456"
 
 STUDENT_FRIENDLY_KORS = {"K2", "K3", "K4", "K5", "FD-1", "FD-2"}
 
@@ -88,11 +89,15 @@ def main():
     if not routes:
         raise RuntimeError("MJT json_getRoutes kosong")
 
+    # Each corridor has one route per direction. The longest one supplies the corridor
+    # metadata; every route supplies its own stops (see the stops loop below).
     best_by_kor = {}
+    routes_by_kor = {}
     for r in routes:
         kor = str(r.get("kor", "")).strip()
         if not kor:
             continue
+        routes_by_kor.setdefault(kor, []).append(r)
         prev = best_by_kor.get(kor)
         if not prev or len(r.get("shelters", [])) > len(prev.get("shelters", [])):
             best_by_kor[kor] = r
@@ -114,7 +119,8 @@ def main():
 
         payload = {
             "code": kor,
-            "name": f"Metro Jabar Trans {kor} · {route_label}",
+            # The source mixes "-" and "–" between terminals; " - " never occurs inside a place name.
+            "name": f"Metro Jabar Trans {kor}: {route_label.replace(' - ', ' – ')}",
             "mode": "Bus Kota",
             "origin": origin,
             "destination": destination,
@@ -131,24 +137,21 @@ def main():
             created = pb_req("POST", "/api/collections/corridors/records", payload, token=token)
             corridor_ids[kor] = created["id"]
 
-    existing_stops = pb_req("GET", "/api/collections/stops/records?perPage=1000", token=token).get("items", [])
-    for s in existing_stops:
-        pb_req("DELETE", f"/api/collections/stops/records/{s['id']}", token=token)
-
-    stop_count = 0
-    for kor, r in best_by_kor.items():
+    # Stops and vehicles are updated in place (matched by key), so their ids stay the same
+    # between syncs. Partners and crowd reports keep these ids.
+    desired_stops = []
+    for kor, kor_routes in routes_by_kor.items():
         cid = corridor_ids[kor]
-        for seq, sh in enumerate(r.get("shelters", []), start=1):
-            lat = sh.get("latitude")
-            lon = sh.get("longitude")
-            sname = str(sh.get("nama_selter") or "").strip()
-            if lat is None or lon is None or not sname:
-                continue
-            lat_f, lon_f = float(lat), float(lon)
-            pb_req(
-                "POST",
-                "/api/collections/stops/records",
-                {
+        for r in kor_routes:
+            toward = str(r.get("toward") or "").strip()
+            for seq, sh in enumerate(r.get("shelters", []), start=1):
+                lat = sh.get("latitude")
+                lon = sh.get("longitude")
+                sname = str(sh.get("nama_selter") or "").strip()
+                if lat is None or lon is None or not sname:
+                    continue
+                lat_f, lon_f = float(lat), float(lon)
+                desired_stops.append({
                     "name": sname,
                     "corridor": cid,
                     "sequence": seq,
@@ -157,14 +160,20 @@ def main():
                     "zone_tag": detect_zone(sname, lat_f, lon_f),
                     "nearby_landmark": f"Shelter Metro Jabar Trans {kor}",
                     "facilities": str(sh.get("kategori") or "Shelter Resmi MJT"),
-                },
-                token=token,
-            )
-            stop_count += 1
+                    "toward": toward,
+                })
 
-    existing_vehicles = pb_req("GET", "/api/collections/vehicles/records?perPage=300", token=token).get("items", [])
-    for v in existing_vehicles:
-        pb_req("DELETE", f"/api/collections/vehicles/records/{v['id']}", token=token)
+    existing_stops = pb_req("GET", "/api/collections/stops/records?perPage=1000&sort=sequence", token=token).get("items", [])
+    stop_updates, stop_creates, stale_stops = plan_upsert(
+        existing_stops, desired_stops, lambda s: (s["corridor"], s.get("toward") or "", s["name"])
+    )
+    for old, new in stop_updates:
+        patch = changed_fields(old, new)
+        if patch:
+            pb_req("PATCH", f"/api/collections/stops/records/{old['id']}", patch, token=token)
+    for new in stop_creates:
+        pb_req("POST", "/api/collections/stops/records", new, token=token)
+    stop_count = len(desired_stops)
 
     buses_by_kor = {}
     for b in buses:
@@ -172,7 +181,7 @@ def main():
         if kor in corridor_ids and b.get("lat") is not None and b.get("lon") is not None:
             buses_by_kor.setdefault(kor, []).append(b)
 
-    vehicle_count = 0
+    desired_vehicles = []
     seen_plates = set()
     for kor, blist in buses_by_kor.items():
         blist.sort(key=lambda x: str(x.get("gps_time") or ""), reverse=True)
@@ -188,25 +197,42 @@ def main():
             slot += 1
             init_load = 84 if slot == 1 else (36 if slot == 2 else (62 if slot == 3 else 42))
             status = "RED" if init_load > 80 else ("GREEN" if init_load < 50 else "YELLOW")
-            pb_req(
-                "POST",
-                "/api/collections/vehicles/records",
-                {
-                    "plate_number": plate,
-                    "corridor": cid,
-                    "vehicle_type": "Bus Kota",
-                    "latitude": round(float(b["lat"]), 6),
-                    "longitude": round(float(b["lon"]), 6),
-                    "capacity_max": 40,
-                    "passenger_count": int(round(40 * init_load / 100)),
-                    "load_factor": init_load,
-                    "crowd_status": status,
-                    "eta_next_stop_min": 2 + (slot - 1) * 7,
-                    "headway_min": 8,
-                },
-                token=token,
-            )
-            vehicle_count += 1
+            desired_vehicles.append({
+                "plate_number": plate,
+                "corridor": cid,
+                "vehicle_type": "Bus Kota",
+                "latitude": round(float(b["lat"]), 6),
+                "longitude": round(float(b["lon"]), 6),
+                "capacity_max": 40,
+                "passenger_count": int(round(40 * init_load / 100)),
+                "load_factor": init_load,
+                "crowd_status": status,
+                "toward": str(b.get("toward") or "").strip(),
+                "headway_min": 8,
+            })
+
+    existing_vehicles = pb_req("GET", "/api/collections/vehicles/records?perPage=500", token=token).get("items", [])
+    vehicle_updates, vehicle_creates, stale_vehicles = plan_upsert(
+        existing_vehicles, desired_vehicles, lambda v: v["plate_number"]
+    )
+    for old, new in vehicle_updates:
+        patch = changed_fields(old, new)
+        if patch:
+            pb_req("PATCH", f"/api/collections/vehicles/records/{old['id']}", patch, token=token)
+    for new in vehicle_creates:
+        # next_stop and eta_next_stop_min are filled by telemetry_worker.py on its first cycle.
+        pb_req("POST", "/api/collections/vehicles/records", new, token=token)
+    for v in stale_vehicles:
+        pb_req("DELETE", f"/api/collections/vehicles/records/{v['id']}", token=token)
+    vehicle_count = len(desired_vehicles)
+
+    # A kept vehicle may still point at a stop that is about to be removed.
+    stale_stop_ids = {s["id"] for s in stale_stops}
+    for old, _ in vehicle_updates:
+        if old.get("next_stop") in stale_stop_ids:
+            pb_req("PATCH", f"/api/collections/vehicles/records/{old['id']}", {"next_stop": ""}, token=token)
+    for s in stale_stops:
+        pb_req("DELETE", f"/api/collections/stops/records/{s['id']}", token=token)
 
     for c in existing_corridors:
         if c["code"] not in active_codes:

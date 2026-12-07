@@ -4,11 +4,11 @@ import re
 import urllib.error
 import urllib.request
 
-PB_URL = "http://localhost:8093"
+from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
+
+PB_URL = TRANSIT_URL
 BEMO_ROUTES_URL = "https://bemo.uptangkutan-bandung.id/api/mobile/v1/route_get_halte"
 BEMO_LIVE_URL = "https://bemo.uptangkutan-bandung.id/map/live"
-ADMIN_EMAIL = "admin@transitku.id"
-ADMIN_PASS = "bukan123456"
 
 CORRIDOR_META = {
     "TMB K1": {

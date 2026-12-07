@@ -34,15 +34,16 @@ TransitKu menerapkan pola arsitektur **Microservice dengan Database-per-Service*
                     |
           +-----------------------+
           | Anti-Corruption Layer |  <-- Metro Jabar Trans Live API (15 dtk)
-          |  telemetry_worker.py  |  <-- Open-Meteo Cuaca Bandung
+          |  backend/ (Python)    |  <-- Open-Meteo Cuaca Bandung
+          |  telemetry_worker.py  |
           |  sync_mjt_bandung.py  |
           +-----------------------+
 ```
 
 ### Bounded Context yang Diimplementasikan
-1. **Jaringan Rute (`corridors`, `stops`)**: Menyimpan 8 koridor aktif Metro Jabar Trans (`K1`–`K6`, `FD-1`, `FD-2`) lengkap dengan warna rute, *encoded polyline*, tarif, jam operasional, atribut `student_friendly`, serta 202 shelter resmi berklasifikasi zona (`tourism`, `campus`, `general`).
-2. **Pemantauan Armada & Estimasi Kedatangan (`vehicles`)**: Menyimpan koordinat GPS live 32 armada bus Metro Jabar Trans (disinkronkan tiap 15 detik), kapasitas maksimal, jumlah penumpang, `load_factor`, status kepadatan tiga warna (`<50%` `GREEN`, `50–80%` `YELLOW`, `>80%` `RED`), `eta_next_stop_min`, dan `headway_min`.
-3. **Laporan Warga (`crowd_reports`)**: Menampung laporan lapangan dari komuter (`FULL`, `QUEUE`, `TRAFFIC`), status kepadatan, koordinat GPS pelapor, dan `trust_score`.
+1. **Jaringan Rute (`corridors`, `stops`)**: Menyimpan 8 koridor aktif Metro Jabar Trans (`K1`–`K6`, `FD-1`, `FD-2`) lengkap dengan warna rute, *encoded polyline*, tarif, jam operasional, atribut `student_friendly`, serta shelter resmi untuk kedua arah tiap koridor (sekitar 390, field `toward` dan `sequence` per arah) berklasifikasi zona (`tourism`, `campus`, `general`).
+2. **Pemantauan Armada & Estimasi Kedatangan (`vehicles`)**: Menyimpan koordinat GPS live 32 armada bus Metro Jabar Trans (disinkronkan tiap 15 detik), kapasitas maksimal, jumlah penumpang, `load_factor`, status kepadatan tiga warna (`<50%` `GREEN`, `50–80%` `YELLOW`, `>80%` `RED`), arah bus (`toward`), halte berikutnya pada arah itu (`next_stop`), `eta_next_stop_min` ke halte tersebut, dan `headway_min`. Kepadatan adalah perkiraan model (jam dan cuaca) karena operator tidak menyediakan hitungan penumpang. Logika halte berikutnya dan ETA ada di `backend/transit_logic.py` (uji: `python -m unittest discover -s backend/tests -t backend`).
+3. **Laporan Warga (`crowd_reports`)**: Menampung laporan lapangan dari komuter (`FULL`, `QUEUE`, `TRAFFIC`), status kepadatan, koordinat GPS pelapor, dan `trust_score`. Mengirim laporan wajib login (token diperiksa gateway ke account-service) dan dibatasi 2 laporan per menit per klien. Hook PocketBase (`pocketbase/pb_hooks/`) memvalidasi laporan dan menghitung `trust_score` di server; `is_verified` selalu `false` karena belum ada yang memeriksa laporan (uji: `node --test pocketbase/tests/report_rules.test.js`).
 4. **Identitas & Akses (`users` & Nginx Gateway)**: Autentikasi pengguna mobile via Bearer JWT, sinkronisasi `favorite_corridors`, serta otorisasi lintas kelompok via header `X-API-Key`.
 
 ---
@@ -53,7 +54,7 @@ Base URL Publik: **`https://aglio.stei.site/api/v1`** (Indeks Gateway: **`https:
 
 | Method | Endpoint | Autentikasi | Deskripsi |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/health` | Publik | Memeriksa status kesehatan gateway |
+| `GET` | `/health` | Publik | Status gateway dan transit-service, serta umur data bus live (`ok` / `stale` / `down`) |
 | `POST` | `/auth/register` | Publik | Mendaftarkan akun pengguna mobile baru |
 | `POST` | `/auth/login` | Publik | Login pengguna untuk memperoleh token JWT |
 | `GET` / `PATCH` | `/users/:id` | `Bearer JWT` | Membaca & menyinkronkan `favorite_corridors` pemilik akun |
@@ -61,7 +62,7 @@ Base URL Publik: **`https://aglio.stei.site/api/v1`** (Indeks Gateway: **`https:
 | `GET` | `/stops` | `X-API-Key` / `Bearer JWT` | Daftar 202 shelter resmi (mendukung `?filter=(zone_tag='tourism')` / `'campus'`) |
 | `GET` | `/vehicles` | `X-API-Key` / `Bearer JWT` | Posisi GPS live 32 armada bus, `load_factor`, status `GREEN`/`YELLOW`/`RED`, dan ETA |
 | `GET` | `/crowd-reports` | `X-API-Key` / `Bearer JWT` | Daftar laporan warga (`?sort=-created&expand=vehicle,stop`) |
-| `POST` | `/crowd-reports` | `X-API-Key` / `Bearer JWT` | Mengirim laporan kepadatan baru dari lapangan |
+| `POST` | `/crowd-reports` | `Bearer JWT` (wajib login) | Mengirim laporan kepadatan baru dari lapangan (maks. 2 per menit) |
 
 ---
 
@@ -99,23 +100,55 @@ curl -X GET "https://aglio.stei.site/api/v1/corridors?filter=(student_friendly=t
 
 ---
 
+## Struktur Repo
+
+```text
+docker-compose.yml     Semua service (PocketBase, gateway, worker, tunnel)
+openapi.yaml           Spesifikasi API publik
+.env.example           Contoh variabel lingkungan (.env tidak di-commit)
+gateway/nginx.conf     API Gateway: rute /api/v1, API key, login, rate limit
+pocketbase/            Image PocketBase, hook laporan (pb_hooks/), tesnya (tests/), skema (schema/)
+backend/               Python: worker telemetri, script setup dan sync, logika ETA, tes (tests/)
+mobile/                Aplikasi React Native (Expo)
+```
+
+Semua perintah di bawah dijalankan dari root repo.
+
+---
+
 ## 5. Panduan Deployment Backend di STB
 
-1. Salin `.env.example` menjadi `.env` dan isi `TUNNEL_TOKEN` Cloudflare.
+1. Salin `.env.example` menjadi `.env`, lalu isi:
+   - `TUNNEL_TOKEN` Cloudflare (hanya untuk tunnel, langkah 6);
+   - `PB_ADMIN_EMAIL` dan `PB_ADMIN_PASSWORD` untuk superuser PocketBase. Password minimal 10 karakter, tanpa `"` dan `\`.
+
+   `.env` tidak ikut di-commit. Semua script Python di `backend/` membaca kredensial admin dari file ini.
 2. Jalankan kontainer microservice:
    ```bash
    docker compose up -d --build
    ```
-3. Sinkronkan skema PocketBase dan data live Metro Jabar Trans:
+3. Buat superuser di kedua PocketBase dengan nilai dari `.env`:
    ```bash
-   python3 update_schema_and_seed.py
-   python3 sync_mjt_bandung.py
+   python3 backend/create_superusers.py
    ```
-4. Jalankan worker telemetri live di background:
+   Script ini membaca `.env` dengan cara yang sama seperti script lain, jadi akhir baris Windows (CRLF) atau tanda kutip di `.env` tidak membuat password tersimpan berbeda. Jangan memakai `. ./.env` di shell untuk langkah ini: dengan `.env` ber-CRLF, password ikut membawa karakter `\r` dan login script gagal.
+4. Sinkronkan skema PocketBase dan data live Metro Jabar Trans. `import_schema.py` hanya perlu untuk PocketBase yang masih kosong (instalasi baru); aman dijalankan ulang karena tidak menghapus collection.
    ```bash
-   nohup python3 telemetry_worker.py > telemetry_worker.log 2>&1 </dev/null &
+   python3 backend/import_schema.py
+   python3 backend/update_schema_and_seed.py
+   python3 backend/sync_mjt_bandung.py
    ```
-5. Nyalakan Cloudflare Tunnel permanen:
+   `update_schema_and_seed.py` juga membuat akun demo (`demo@transitku.id`, bagian 3) bila belum ada, sehingga instalasi baru langsung bisa login dan mengirim laporan. Script ini menulis ulang `pocketbase/schema/transit_collections.json` dari server, sehingga `git diff` bisa menunjukkan perubahan format saja. Periksa `git diff pocketbase/schema` sebelum commit. Jangan memakai `git checkout` untuk membuangnya bila ada perubahan skema yang belum di-commit, karena perubahan itu ikut hilang. Jalankan `sync_mjt_bandung.py` setelah skema diperbarui, karena data halte dua arah dan field `toward` diisi oleh sync ini.
+
+   Untuk pengembangan di laptop, langkah yang sama berlaku tanpa langkah 6 (tunnel). API lokal ada di `http://localhost/api/v1`; app diarahkan ke sana lewat `mobile/.env.local` (lihat `mobile/.env.example`).
+5. Worker telemetri (posisi bus, `next_stop`, ETA tiap 15 detik) berjalan sebagai service `telemetry-worker` di `docker-compose.yml` dan sudah ikut menyala di langkah 2. Setelah langkah 4, jalankan ulang agar worker memuat halte terbaru, lalu cek lognya:
+   ```bash
+   docker compose up -d --build telemetry-worker
+   docker compose restart telemetry-worker
+   docker compose logs -f telemetry-worker
+   ```
+   Log normal berisi `Synced ... live MJT vehicles` tiap sekitar 15 detik. Dengan `restart: unless-stopped`, Docker menyalakan ulang worker bila crash (misalnya PocketBase belum siap) dan setelah host reboot, selama service Docker sendiri menyala saat boot (`sudo systemctl enable docker` di STB). Kredensial diambil compose dari `.env` (`PB_ADMIN_EMAIL`, `PB_ADMIN_PASSWORD`). Worker lama yang dijalankan dengan `nohup` harus dimatikan dulu (`pkill -f telemetry_worker.py`) agar tidak ada dua worker.
+6. Nyalakan Cloudflare Tunnel permanen:
    ```bash
    docker compose --profile tunnel up -d
    ```

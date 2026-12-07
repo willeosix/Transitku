@@ -5,10 +5,13 @@ services:
     restart: unless-stopped
     mem_limit: 256m
     cpus: 0.5
+    # Hooks validate crowd reports and set trust_score on the server (pocketbase/pb_hooks).
+    command: ["/usr/local/bin/pocketbase", "serve", "--http=0.0.0.0:8090", "--dir=/pb_data", "--hooksDir=/pb_hooks"]
     ports:
       - "8093:8090"
     volumes:
       - transit_data:/pb_data
+      - ./pocketbase/pb_hooks:/pb_hooks:ro
     networks:
       - transitku_net
 
@@ -25,6 +28,23 @@ services:
     networks:
       - transitku_net
 
+  # Live bus positions, next_stop and ETA every 15 s. Restarts on crash and after a host reboot.
+  telemetry-worker:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.25
+    environment:
+      # Only the values the worker needs, read by compose from .env.
+      PB_ADMIN_EMAIL: ${PB_ADMIN_EMAIL:?set PB_ADMIN_EMAIL in .env}
+      PB_ADMIN_PASSWORD: ${PB_ADMIN_PASSWORD:?set PB_ADMIN_PASSWORD in .env}
+      TRANSIT_URL: http://transit-service:8090
+    depends_on:
+      - transit-service
+    networks:
+      - transitku_net
+
   gateway:
     image: nginx:1.28-alpine
     restart: unless-stopped
@@ -33,7 +53,9 @@ services:
     ports:
       - "80:80"
     volumes:
-      - ./gateway/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      # The whole folder, not one file: a single-file mount keeps the old file after git pull
+      # replaces it, and a changed mount makes compose recreate the gateway on `up -d`.
+      - ./gateway:/etc/nginx/conf.d:ro
     depends_on:
       - transit-service
       - account-service

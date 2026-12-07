@@ -1,21 +1,22 @@
 import datetime
 import http.cookiejar
 import json
-import math
 import re
 import time
 import urllib.error
 import urllib.request
 
-PB_URL = "http://localhost:8093"
+from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
+from transit_logic import next_stop_and_eta
+
+PB_URL = TRANSIT_URL
 MJT_WEB_URL = "https://mjt.trans.my.id/pis/web"
 OPEN_METEO_URL = (
     "https://api.open-meteo.com/v1/forecast"
     "?latitude=-6.9147&longitude=107.6098&current=temperature_2m,precipitation,weather_code"
 )
-ADMIN_EMAIL = "admin@transitku.id"
-ADMIN_PASS = "bukan123456"
 UPDATE_INTERVAL_SEC = 15
+STOPS_REFRESH_SEC = 300  # reload stops so a re-run of sync_mjt_bandung.py is picked up
 
 def pb_req(method, path, data=None, token=None):
     headers = {"Content-Type": "application/json"}
@@ -35,13 +36,22 @@ def login_superuser():
     )
     return res["token"]
 
-def haversine_km(lat1, lon1, lat2, lon2):
-    r = 6371.0
-    p1, p2 = math.radians(lat1), math.radians(lat2)
-    dp = math.radians(lat2 - lat1)
-    dl = math.radians(lon2 - lon1)
-    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
-    return 2 * r * math.asin(math.sqrt(a))
+def direction_key(corridor_id, toward):
+    return corridor_id, str(toward or "").strip().lower()
+
+def load_stops_by_direction(token):
+    """Stops grouped by (corridor, toward), each list ordered by sequence."""
+    items = pb_req("GET", "/api/collections/stops/records?perPage=1000&sort=sequence", token=token).get("items", [])
+    grouped = {}
+    for s in items:
+        if s.get("latitude") is None or s.get("longitude") is None:
+            continue
+        grouped.setdefault(direction_key(s.get("corridor", ""), s.get("toward")), []).append(
+            {"id": s["id"], "latitude": float(s["latitude"]), "longitude": float(s["longitude"]),
+             "sequence": s.get("sequence") or 0})
+    for lst in grouped.values():
+        lst.sort(key=lambda x: x["sequence"])
+    return grouped
 
 def compute_status(load_factor):
     if load_factor < 50:
@@ -101,10 +111,8 @@ def main():
     last_weather_check = 0.0
     is_raining = False
 
-    stops = pb_req("GET", "/api/collections/stops/records?perPage=500&sort=sequence", token=token).get("items", [])
-    stops_by_corridor = {}
-    for s in stops:
-        stops_by_corridor.setdefault(s.get("corridor", ""), []).append(s)
+    stops_by_direction = load_stops_by_direction(token)
+    last_stops_load = time.time()
 
     while True:
         try:
@@ -112,6 +120,9 @@ def main():
             if now - last_session_refresh > 300:
                 opener, api_url, nonce = create_mjt_session()
                 last_session_refresh = now
+            if now - last_stops_load > STOPS_REFRESH_SEC:
+                stops_by_direction = load_stops_by_direction(token)
+                last_stops_load = now
             if now - last_weather_check > 300:
                 is_raining = fetch_bandung_weather()
                 last_weather_check = now
@@ -131,6 +142,7 @@ def main():
                         "lat": float(b["lat"]),
                         "lng": float(b["lon"]),
                         "speed": float(b.get("speed") or 0.0),
+                        "toward": str(b.get("toward") or "").strip(),
                     }
 
             vehicles = pb_req("GET", "/api/collections/vehicles/records?perPage=150", token=token).get("items", [])
@@ -148,18 +160,19 @@ def main():
                     matched += 1
                     lat = live["lat"]
                     lon = live["lng"]
-                    speed_kmh = live["speed"] if live["speed"] >= 5.0 else (15.0 if is_raining else 20.0)
+                    gps_speed = live["speed"]
+                    toward = live["toward"] or v.get("toward") or ""
                 else:
                     lat = float(v.get("latitude") or -6.9147)
                     lon = float(v.get("longitude") or 107.6098)
-                    speed_kmh = 15.0 if is_raining else 20.0
+                    gps_speed = None
+                    toward = v.get("toward") or ""
 
-                cstops = stops_by_corridor.get(cid, [])
-                if cstops:
-                    nearest_km = min(haversine_km(lat, lon, float(s["latitude"]), float(s["longitude"])) for s in cstops)
-                    eta_min = max(1, min(30, int(round((nearest_km / max(8.0, speed_kmh)) * 60)) + slot * 4 + 1))
-                else:
-                    eta_min = max(2, 4 + slot * 6)
+                # Next stop in the bus's own direction; no stop and no ETA when the direction
+                # is unknown or the bus has passed the last stop.
+                dstops = stops_by_direction.get(direction_key(cid, toward), [])
+                idx, eta_min = next_stop_and_eta(lat, lon, dstops, gps_speed, is_raining)
+                next_stop_id = dstops[idx]["id"] if idx is not None else ""
 
                 cap = max(1, int(v.get("capacity_max") or 40))
                 load_factor = wib_base_load(is_raining, slot)
@@ -176,6 +189,8 @@ def main():
                         "load_factor": load_factor,
                         "crowd_status": crowd_status,
                         "eta_next_stop_min": eta_min,
+                        "next_stop": next_stop_id,
+                        "toward": toward,
                     },
                     token=token,
                 )

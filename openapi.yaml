@@ -6,10 +6,10 @@ info:
     API Microservice Pemantau Posisi dan Kapasitas Transportasi Umum Real-Time
     untuk integrasi aplikasi mobile dan layanan lintas kelompok (Tourism & Education).
 servers:
-  - url: https://transitku.stei.fun/api/v1
-    description: Production Server (STB via Cloudflare Tunnel K01)
-  - url: https://transitku.stei.site/api/v1
-    description: Production Server (STB via Cloudflare Tunnel K02)
+  - url: https://aglio.stei.site/api/v1
+    description: Production Server (STB via Cloudflare Tunnel)
+  - url: http://localhost/api/v1
+    description: Local development (docker compose)
 components:
   securitySchemes:
     ApiKeyAuth:
@@ -26,11 +26,19 @@ security:
 paths:
   /health:
     get:
-      summary: Cek status kesehatan API Gateway
+      summary: Cek status gateway, transit-service, dan umur data bus live
       security: []
       responses:
         '200':
-          description: Gateway aktif
+          description: >-
+            transit-service aktif. `status` bernilai `ok` (data bus diperbarui dalam 120 detik
+            terakhir), `stale` (data bus lebih tua dari itu; posisi di peta membeku), atau `no_data`.
+            `vehicles_updated` adalah waktu update bus terakhir (ISO 8601), `data_age_sec` umurnya.
+          content:
+            application/json:
+              example: { status: ok, service: transitku, group: Aglio, transit: ok, vehicles_updated: "2026-12-07T11:16:37.833Z", data_age_sec: 4 }
+        '503':
+          description: transit-service tidak bisa dihubungi (`status` = `down`).
   /auth/register:
     post:
       summary: Registrasi pengguna aplikasi mobile baru
@@ -91,7 +99,13 @@ paths:
           schema: { type: string, example: "corridor" }
       responses:
         '200':
-          description: Daftar halte beserta koordinat dan landmark sekitar
+          description: >-
+            Daftar halte beserta koordinat dan landmark sekitar. Setiap halte melayani satu arah:
+            `toward` berisi terminal tujuan arah tersebut, `sequence` urutan halte pada arah itu.
+            Koridor MJT punya dua arah, jadi halte di seberang jalan muncul sebagai record terpisah.
+            `id` halte tetap sama antar sinkronisasi (halte di-update, bukan dibuat ulang), jadi
+            aman disimpan sebagai referensi. `id` hanya berubah bila operator menghapus atau
+            mengganti nama halte.
   /vehicles:
     get:
       summary: Posisi armada real-time, load factor, status GREEN/YELLOW/RED, dan ETA
@@ -101,10 +115,19 @@ paths:
           schema: { type: string, example: "(crowd_status='GREEN')" }
         - name: expand
           in: query
-          schema: { type: string, example: "corridor" }
+          schema: { type: string, example: "corridor,next_stop" }
       responses:
         '200':
-          description: Daftar telemetri armada aktif
+          description: >-
+            Daftar telemetri armada aktif. `toward` berisi arah bus dari operator. `next_stop`
+            (relasi ke stops, bisa kosong) adalah halte berikutnya pada arah itu; kosong bila arah
+            tidak diketahui atau bus sudah melewati halte terakhir. `eta_next_stop_min` adalah
+            perkiraan menit ke `next_stop` dari jarak dan kecepatan GPS; bernilai 0 bila `next_stop`
+            kosong (PocketBase menyimpan angka kosong sebagai 0), jadi klien harus memeriksa
+            `next_stop` sebelum menampilkan ETA. `load_factor` dan `crowd_status` adalah perkiraan model (jam, cuaca), bukan
+            hitungan penumpang. `updated` adalah waktu terakhir posisi bus ditulis worker (tiap
+            sekitar 15 detik); bila jauh tertinggal, data bus itu sudah basi. `id` bus tetap sama
+            selama nomor polisinya masih termasuk bus yang disinkronkan.
   /crowd-reports:
     get:
       summary: Daftar laporan kondisi kepadatan lapangan dari penumpang
@@ -113,19 +136,35 @@ paths:
           description: Daftar laporan komuter
     post:
       summary: Kirim laporan kondisi kepadatan armada dari lapangan
+      description: >-
+        Wajib login: token Bearer diperiksa ke account-service, X-API-Key saja tidak cukup.
+        Maksimal 2 laporan per menit per klien. `trust_score` dan `is_verified` diisi server
+        (GPS di Bandung 90, di luar Bandung 55, tanpa GPS 75; `is_verified` selalu false);
+        nilai dari klien diabaikan.
+      security:
+        - BearerAuth: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
-              required: [vehicle, reported_status]
+              required: [report_type]
               properties:
-                vehicle: { type: string }
+                report_type: { type: string, enum: [FULL, QUEUE, TRAFFIC] }
+                vehicle: { type: string, description: "Wajib untuk report_type FULL" }
                 stop: { type: string }
-                reporter_name: { type: string, example: "Penumpang Halte ITB" }
+                reporter_name: { type: string, maxLength: 60, example: "Penumpang Halte ITB" }
                 reported_status: { type: string, enum: [GREEN, YELLOW, RED] }
-                note: { type: string, example: "Bus masih longgar, banyak kursi kosong" }
+                note: { type: string, maxLength: 280, example: "Bus masih longgar, banyak kursi kosong" }
+                latitude: { type: number, description: "Dikirim bersama longitude" }
+                longitude: { type: number, description: "Dikirim bersama latitude" }
       responses:
         '200':
           description: Laporan berhasil tersimpan
+        '400':
+          description: Data laporan tidak valid (pesan menjelaskan field yang salah)
+        '401':
+          description: Token login tidak ada atau tidak valid
+        '429':
+          description: Terlalu banyak laporan dalam waktu singkat

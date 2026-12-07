@@ -1,0 +1,6 @@
+# Build context for backend/Dockerfile: the image only needs the worker modules.
+.env
+.env.*
+tests
+__pycache__
+*.log
