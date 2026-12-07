@@ -106,6 +106,55 @@ paths:
             `id` halte tetap sama antar sinkronisasi (halte di-update, bukan dibuat ulang), jadi
             aman disimpan sebagai referensi. `id` hanya berubah bila operator menghapus atau
             mengganti nama halte.
+  /stops/nearby:
+    get:
+      summary: Halte terdekat dari sebuah koordinat
+      description: >-
+        Mengembalikan halte dalam radius dari titik (lat, lng), urut dari yang terdekat, dengan
+        `distance_m` (garis lurus). Halte dua arah muncul terpisah, bedakan dengan `toward`.
+        Contoh: koordinat tempat wisata, lalu halte MJT terdekat.
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, example: -6.9025 } }
+        - { name: lng, in: query, required: true, schema: { type: number, example: 107.6191 } }
+        - { name: radius, in: query, schema: { type: number, default: 500, maximum: 3000 }, description: "Meter; di atas 3000 dibatasi ke 3000" }
+        - { name: limit, in: query, schema: { type: integer, default: 5, maximum: 20 } }
+      responses:
+        '200':
+          description: Halte terdekat
+          content:
+            application/json:
+              example:
+                lat: -6.9025
+                lng: 107.6191
+                radius_m: 800
+                items:
+                  - { id: cbp14wd35zpnprx, name: Museum Pos Indonesia, corridor: { id: "...", code: FD-1, name: "Metro Jabar Trans FD-1: ..." }, toward: Pasar Baru ABC, sequence: 12, latitude: -6.9020, longitude: 107.6200, zone_tag: tourism, distance_m: 119 }
+        '400':
+          description: lat/lng tidak ada atau tidak valid, atau radius/limit tidak lebih dari 0
+  /stops/{id}/arrivals:
+    get:
+      summary: Bus yang akan tiba di sebuah halte, dengan perkiraan menit
+      description: >-
+        Bus pada koridor dan arah (`toward`) yang sama dengan halte, yang belum melewatinya,
+        urut dari yang paling cepat. `eta_min` adalah perkiraan: ETA bus ke halte berikutnya
+        ditambah jarak garis lurus sepanjang halte sampai halte ini pada kecepatan rata-rata
+        20 km/jam, tanpa waktu berhenti di halte. Bisa terlalu kecil di jalan berbelok atau
+        macet. Hanya bus yang disinkronkan (maks. 4 per koridor) yang dihitung. Daftar kosong
+        berarti tidak ada bus tersinkron yang menuju halte ini, bukan berarti tidak ada bus.
+        `vehicle_updated` menunjukkan umur posisi bus.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: Kedatangan bus
+          content:
+            application/json:
+              example:
+                stop: { id: "...", name: Jalan Reog 1, corridor: { id: "...", code: FD-1, name: "..." }, toward: Simpang Soetta Kiaracondong 2, sequence: 37, latitude: -6.93, longitude: 107.62 }
+                items:
+                  - { vehicle_id: "...", plate_number: D 1944 CH, eta_min: 6, stops_away: 5, estimate: true, crowd_status: RED, load_factor: 84, vehicle_updated: "2026-12-07 11:40:12.345Z" }
+        '404':
+          description: Halte tidak ditemukan
   /vehicles:
     get:
       summary: Posisi armada real-time, load factor, status GREEN/YELLOW/RED, dan ETA

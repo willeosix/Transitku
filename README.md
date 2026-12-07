@@ -26,7 +26,7 @@ TransitKu menerapkan pola arsitektur **Microservice dengan Database-per-Service*
           |   transit-service     |                     |   account-service     |
           |  (PocketBase :8093)   |                     |  (PocketBase :8094)   |
           | - corridors (8 MJT)   |                     | - users (JWT Auth +   |
-          | - stops (202 shelter) |                     |   favorite_corridors) |
+          | - stops (393, 2 arah)|                     |   favorite_corridors) |
           | - vehicles (32 live)  |                     +-----------------------+
           | - crowd_reports       |                               |
           +-----------------------+                               v
@@ -59,7 +59,9 @@ Base URL Publik: **`https://aglio.stei.site/api/v1`** (Indeks Gateway: **`https:
 | `POST` | `/auth/login` | Publik | Login pengguna untuk memperoleh token JWT |
 | `GET` / `PATCH` | `/users/:id` | `Bearer JWT` | Membaca & menyinkronkan `favorite_corridors` pemilik akun |
 | `GET` | `/corridors` | `X-API-Key` / `Bearer JWT` | Daftar 8 koridor live ber-polyline (mendukung `?filter=(student_friendly=true)`) |
-| `GET` | `/stops` | `X-API-Key` / `Bearer JWT` | Daftar 202 shelter resmi (mendukung `?filter=(zone_tag='tourism')` / `'campus'`) |
+| `GET` | `/stops` | `X-API-Key` / `Bearer JWT` | Daftar sekitar 390 shelter resmi, dua arah (mendukung `?filter=(zone_tag='tourism')` / `'campus'`) |
+| `GET` | `/stops/nearby?lat=&lng=&radius=&limit=` | `X-API-Key` / `Bearer JWT` | Halte terdekat dari sebuah koordinat, dengan jarak (meter) dan arah |
+| `GET` | `/stops/:id/arrivals` | `X-API-Key` / `Bearer JWT` | Bus yang akan tiba di halte itu, dengan perkiraan menit (searah, belum melewati halte) |
 | `GET` | `/vehicles` | `X-API-Key` / `Bearer JWT` | Posisi GPS live 32 armada bus, `load_factor`, status `GREEN`/`YELLOW`/`RED`, dan ETA |
 | `GET` | `/crowd-reports` | `X-API-Key` / `Bearer JWT` | Daftar laporan warga (`?sort=-created&expand=vehicle,stop`) |
 | `POST` | `/crowd-reports` | `Bearer JWT` (wajib login) | Mengirim laporan kepadatan baru dari lapangan (maks. 2 per menit) |
