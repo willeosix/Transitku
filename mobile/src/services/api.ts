@@ -1,7 +1,14 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 
-export const API_BASE_URL = 'https://aglio.stei.site/api/v1';
+// Live gateway by default. For a local backend (docker compose), set
+// EXPO_PUBLIC_API_BASE_URL in mobile/.env.local, e.g. http://192.168.1.10/api/v1.
+// Expo inlines EXPO_PUBLIC_* at bundle time, so restart `npx expo start` after changing it.
+const DEFAULT_API_BASE_URL = 'https://aglio.stei.site/api/v1';
+export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_API_BASE_URL).replace(
+  /\/+$/,
+  ''
+);
 export const API_KEY = 'transitku-637e9facc71d864b';
 export const AUTH_TOKEN_STORAGE_KEY = '@transitku/auth_token';
 export const AUTH_USER_STORAGE_KEY = '@transitku/auth_user';
