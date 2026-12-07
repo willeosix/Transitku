@@ -1,16 +1,13 @@
-"""Creates the transit collections on a fresh transit-service from pb_schema/transit_collections.json.
+"""Creates the transit collections on a fresh transit-service from pocketbase/schema/transit_collections.json.
 
 Run once on a new PocketBase, before update_schema_and_seed.py (which only adds fields to
 collections that already exist). Existing collections are updated, none are deleted.
 """
 import json
-import os
 import urllib.error
 import urllib.request
 
-from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
-
-SCHEMA_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pb_schema", "transit_collections.json")
+from pb_config import ADMIN_EMAIL, ADMIN_PASS, SCHEMA_FILE, TRANSIT_URL
 
 
 def pb_req(method, path, data=None, token=None):

@@ -8,7 +8,7 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app
 COPY pb_config.py transit_logic.py telemetry_worker.py ./
 
-# Credentials and TRANSIT_URL come from docker compose (env_file: .env), not from a file in the image.
+# Credentials and TRANSIT_URL come from the compose environment (values from .env), not from a file in the image.
 RUN adduser -D -H worker
 USER worker
 

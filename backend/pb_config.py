@@ -1,11 +1,14 @@
 """Connection settings for the PocketBase scripts.
 
-Values come from environment variables, or from a `.env` file next to this
-module (not committed). See `.env.example` for the variable names.
+Values come from environment variables, or from the `.env` file in the repo root
+(not committed). See `.env.example` for the variable names.
 """
 import os
 
-_ENV_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".env")
+# This module lives in backend/, one level below the repo root.
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCHEMA_FILE = os.path.join(REPO_ROOT, "pocketbase", "schema", "transit_collections.json")
+_ENV_FILE = os.path.join(REPO_ROOT, ".env")
 
 
 def _load_env_file(path):

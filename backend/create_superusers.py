@@ -4,13 +4,11 @@ Uses the same reader as the other scripts (pb_config.py), so Windows line ending
 in .env cannot make the stored password differ from the one the scripts log in with.
 Prints only the result, never the credentials.
 """
-import os
 import subprocess
 
-from pb_config import ADMIN_EMAIL, ADMIN_PASS
+from pb_config import ADMIN_EMAIL, ADMIN_PASS, REPO_ROOT
 
 SERVICES = ("transit-service", "account-service")
-REPO_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
 def main():
@@ -19,7 +17,7 @@ def main():
         result = subprocess.run(
             ["docker", "compose", "exec", "-T", svc, "pocketbase", "superuser", "upsert",
              ADMIN_EMAIL, ADMIN_PASS, "--dir=/pb_data"],
-            cwd=REPO_DIR, capture_output=True, text=True,
+            cwd=REPO_ROOT, capture_output=True, text=True,
         )
         if result.returncode == 0:
             print(f"{svc}: superuser {ADMIN_EMAIL} saved")

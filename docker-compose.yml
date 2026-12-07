@@ -31,8 +31,7 @@ services:
   # Live bus positions, next_stop and ETA every 15 s. Restarts on crash and after a host reboot.
   telemetry-worker:
     build:
-      context: .
-      dockerfile: worker/Dockerfile
+      context: ./backend
     restart: unless-stopped
     mem_limit: 64m
     cpus: 0.25

@@ -3,7 +3,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from pb_config import ACCOUNT_URL, ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
+from pb_config import ACCOUNT_URL, ADMIN_EMAIL, ADMIN_PASS, SCHEMA_FILE, TRANSIT_URL
 
 
 def pb_req(base_url, method, path, data=None, token=None):
@@ -372,7 +372,7 @@ def main():
 
     all_cols = pb_req(TRANSIT_URL, "GET", "/api/collections?perPage=50", token=t_token).get("items", [])
     transit_cols = [c for c in all_cols if c["name"] in ("corridors", "stops", "vehicles", "crowd_reports")]
-    with open("pb_schema/transit_collections.json", "w", encoding="utf-8") as fh:
+    with open(SCHEMA_FILE, "w", encoding="utf-8") as fh:
         json.dump(transit_cols, fh, indent=2)
 
     print("Schema update, seed, and export complete.")
