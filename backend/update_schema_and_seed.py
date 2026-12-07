@@ -82,6 +82,56 @@ def ensure_demo_user(token):
     )
     print(f"Created demo user {DEMO_USER['email']}")
 
+# Same rule as pocketbase/pb_hooks/report_rules.js, which scores new reports. Keep both in step.
+BANDUNG_BOUNDS = {"min_lat": -6.97, "max_lat": -6.84, "min_lon": 107.54, "max_lon": 107.72}
+TRUST_IN_BANDUNG = 90
+TRUST_OUTSIDE_BANDUNG = 55
+TRUST_NO_GPS = 75
+
+# Older versions of this script filled reports without GPS with the Bandung centre point.
+FAKE_REPORT_POINT = (-6.9147, 107.6098)
+# Sample reports from the removed seed_transitku.sh.
+SAMPLE_REPORTERS = {"Raka Komuter", "Nadia Mahasiswa"}
+SAMPLE_PREFIX = "(Contoh) "
+
+def report_trust_score(lat, lon):
+    if not lat and not lon:
+        return TRUST_NO_GPS
+    inside = (BANDUNG_BOUNDS["min_lat"] <= lat <= BANDUNG_BOUNDS["max_lat"]
+              and BANDUNG_BOUNDS["min_lon"] <= lon <= BANDUNG_BOUNDS["max_lon"])
+    return TRUST_IN_BANDUNG if inside else TRUST_OUTSIDE_BANDUNG
+
+def fix_existing_reports(token):
+    """Brings reports created before the server-side rules in line with them.
+
+    Never invents data: a report without GPS stays without GPS, and a missing report_type stays missing.
+    """
+    page = 1
+    while True:
+        res = pb_req(TRANSIT_URL, "GET", f"/api/collections/crowd_reports/records?perPage=200&page={page}", token=token)
+        for rep in res.get("items", []):
+            lat = rep.get("latitude") or 0
+            lon = rep.get("longitude") or 0
+            patch = {}
+            if (lat, lon) == FAKE_REPORT_POINT:
+                lat, lon = 0, 0
+                patch["latitude"] = 0
+                patch["longitude"] = 0
+            score = report_trust_score(lat, lon)
+            if rep.get("trust_score") != score:
+                patch["trust_score"] = score
+            # Nobody reviews reports, so none is verified.
+            if rep.get("is_verified"):
+                patch["is_verified"] = False
+            note = rep.get("note") or ""
+            if rep.get("reporter_name") in SAMPLE_REPORTERS and not note.startswith(SAMPLE_PREFIX):
+                patch["note"] = SAMPLE_PREFIX + note
+            if patch:
+                pb_req(TRANSIT_URL, "PATCH", f"/api/collections/crowd_reports/records/{rep['id']}", patch, token=token)
+        if page >= res.get("totalPages", 1):
+            break
+        page += 1
+
 def main():
     t_token = auth_superuser(TRANSIT_URL)
     a_token = auth_superuser(ACCOUNT_URL)
@@ -356,19 +406,7 @@ def main():
         else:
             pb_req(TRANSIT_URL, "POST", "/api/collections/vehicles/records", v, token=t_token)
 
-    reports_res = pb_req(TRANSIT_URL, "GET", "/api/collections/crowd_reports/records?perPage=50", token=t_token)
-    for rep in reports_res.get("items", []):
-        patch = {}
-        if not rep.get("report_type"):
-            patch["report_type"] = "FULL" if rep.get("reported_status") == "RED" else "QUEUE"
-        if not rep.get("trust_score"):
-            patch["trust_score"] = 90 if rep.get("is_verified") else 72
-        if not rep.get("latitude"):
-            patch["latitude"] = -6.9147
-        if not rep.get("longitude"):
-            patch["longitude"] = 107.6098
-        if patch:
-            pb_req(TRANSIT_URL, "PATCH", f"/api/collections/crowd_reports/records/{rep['id']}", patch, token=t_token)
+    fix_existing_reports(t_token)
 
     all_cols = pb_req(TRANSIT_URL, "GET", "/api/collections?perPage=50", token=t_token).get("items", [])
     transit_cols = [c for c in all_cols if c["name"] in ("corridors", "stops", "vehicles", "crowd_reports")]
