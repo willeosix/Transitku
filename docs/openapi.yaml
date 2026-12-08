@@ -416,11 +416,17 @@ paths:
               schema: { $ref: '#/components/schemas/CrowdReport' }
         '400':
           description: >-
-            Data tidak valid, termasuk foto yang bukan gambar JPEG, PNG, atau WebP, atau lebih dari 2 MB.
+            Laporan ditolak. `message` berbahasa Indonesia; `data.reason.code` adalah kode tetap supaya aplikasi
+            bisa menampilkan teksnya sendiri: invalid_type, gps_required, gps_incomplete, gps_invalid, outside_area,
+            stop_required, stop_not_found, too_far_stop, vehicle_required, vehicle_not_found, vehicle_no_position,
+            too_far_bus, note_too_long, name_too_long, photo_type, photo_too_large, photo_invalid.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
-              example: { status: 400, message: Foto harus berupa gambar JPEG, PNG, atau WebP., data: {} }
+              example:
+                status: 400
+                message: Lokasimu lebih dari 500 m dari posisi bus terakhir.
+                data: { reason: { code: too_far_bus, message: Lokasimu lebih dari 500 m dari posisi bus terakhir. } }
         '401':
           description: Belum login atau token tidak valid.
           content:
