@@ -1,5 +1,8 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
+import axios, { InternalAxiosRequestConfig } from 'axios';
+import { API_TIMEOUT_MS, STORAGE_KEYS } from '../config/constants';
+import type { Translate } from '../i18n';
+import { classifyApiError, serverMessage } from '../logic/errors';
 
 // Live gateway by default. For a local backend (docker compose), set
 // EXPO_PUBLIC_API_BASE_URL in mobile/.env.local, e.g. http://192.168.1.10/api/v1.
@@ -10,76 +13,43 @@ export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_API
   ''
 );
 export const API_KEY = 'transitku-637e9facc71d864b';
-export const AUTH_TOKEN_STORAGE_KEY = '@transitku/auth_token';
-export const AUTH_USER_STORAGE_KEY = '@transitku/auth_user';
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 15000,
+  timeout: API_TIMEOUT_MS,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
   },
 });
 
-api.interceptors.request.use(
-  async (config: InternalAxiosRequestConfig) => {
-    config.headers.set('X-API-Key', API_KEY);
-
-    try {
-      const token = await AsyncStorage.getItem(AUTH_TOKEN_STORAGE_KEY);
-      if (token) {
-        config.headers.set('Authorization', `Bearer ${token}`);
-      }
-    } catch {
-      return config;
-    }
-
-    return config;
-  },
-  (error) => Promise.reject(error)
-);
-
-interface PocketBaseErrorBody {
-  message?: string;
-  error?: string;
-  data?: Record<string, { message?: string }>;
-}
-
-export function getApiErrorMessage(
-  error: unknown,
-  fallback = 'Terjadi gangguan jaringan. Periksa koneksi internet Anda'
-): string {
-  if (axios.isAxiosError(error)) {
-    const axiosError = error as AxiosError<PocketBaseErrorBody>;
-    if (!axiosError.response) {
-      return 'Tidak dapat terhubung ke server TransitKu. Coba lagi beberapa saat';
-    }
-
-    const body = axiosError.response.data;
-    if (body?.data && typeof body.data === 'object') {
-      const fieldMessages = Object.entries(body.data)
-        .map(([field, detail]) => (detail?.message ? `${field}: ${detail.message}` : null))
-        .filter((msg): msg is string => Boolean(msg));
-      if (fieldMessages.length > 0) {
-        return fieldMessages.join('\n');
-      }
-    }
-
-    if (body?.message) {
-      return body.message;
-    }
-
-    if (body?.error) {
-      return body.error;
-    }
-
-    return `Permintaan gagal dengan kode ${axiosError.response.status}`;
+api.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  config.headers.set('X-API-Key', API_KEY);
+  try {
+    const token = await AsyncStorage.getItem(STORAGE_KEYS.authToken);
+    if (token) config.headers.set('Authorization', `Bearer ${token}`);
+  } catch {
+    // No stored token: the request goes out with the API key only.
   }
+  return config;
+});
 
-  if (error instanceof Error && error.message) {
-    return error.message;
+/** Plain-language message for a failed request, in the current language. */
+export function getApiErrorMessage(error: unknown, t: Translate): string {
+  switch (classifyApiError(error)) {
+    case 'offline':
+      return t('error.offline');
+    case 'server':
+      return t('error.server');
+    case 'unauthorized':
+      return t('error.unauthorized');
+    case 'rate_limited':
+      return t('error.rateLimited');
+    case 'not_found':
+      return t('error.notFound');
+    case 'validation':
+      return serverMessage(error) ?? t('error.unknown');
+    default:
+      return t('error.unknown');
   }
-
-  return fallback;
 }

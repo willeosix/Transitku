@@ -1,329 +1,565 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { useRouter } from 'expo-router';
-import { Feather } from '@expo/vector-icons';
-import { CorridorCard } from '../../src/components/CorridorCard';
-import { EmptyState } from '../../src/components/EmptyState';
-import { ErrorState } from '../../src/components/ErrorState';
-import { LoadingState } from '../../src/components/LoadingState';
-import { StopCard } from '../../src/components/StopCard';
-import { VehicleCard } from '../../src/components/VehicleCard';
+import { useIsFocused, useRouter } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import React, { useMemo, useState } from 'react';
+import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { BusRow, CorridorRow, DividerRow, useCorridorMeta } from '../../src/components/Rows';
+import { NEXT_BUSES_COUNT, STOP_PICKER_COUNT } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
-import { getApiErrorMessage } from '../../src/services/api';
-import {
-  DeviceLocationResult,
-  getCurrentBandungLocation,
-} from '../../src/services/locationService';
-import {
-  getCorridors,
-  getStops,
-  getVehicles,
-} from '../../src/services/transitService';
-import { colors, radius, spacing, typography } from '../../src/theme/tokens';
-import { Corridor, Stop, Vehicle } from '../../src/types/transit';
-import { BANDUNG_CENTER, calculateDistanceKm } from '../../src/utils/geo';
+import { useLiveData } from '../../src/context/LiveDataContext';
+import { useLocation } from '../../src/context/LocationContext';
+import { useMyStop } from '../../src/context/MyStopContext';
+import { useMyShelter } from '../../src/hooks/useMyShelter';
+import { useI18n } from '../../src/i18n';
+import { Icon } from '../../src/icons/Icon';
+import { Arrival, nextLessCrowded } from '../../src/logic/eta';
+import { distanceParts, noBreakHyphens } from '../../src/logic/format';
+import { isWithinHours, parseOperatingHours } from '../../src/logic/hours';
+import { operatorOf } from '../../src/logic/plate';
+import { nearestStops } from '../../src/logic/stops';
+import { crowdLevel } from '../../src/logic/vehicles';
+import { useTheme } from '../../src/theme/ThemeContext';
+import { radius, spacing } from '../../src/theme/tokens';
+import { Corridor, Stop } from '../../src/types/transit';
+import { Button } from '../../src/ui/Button';
+import { CrowdChip } from '../../src/ui/CrowdChip';
+import { HealthBanner, LiveStatus } from '../../src/ui/LiveStatus';
+import { PlateChip } from '../../src/ui/Plate';
+import { Sheet } from '../../src/ui/Sheet';
+import { Skeleton } from '../../src/ui/Skeleton';
+import { StateCard } from '../../src/ui/StateCard';
+import { T } from '../../src/ui/T';
+import { Tag } from '../../src/ui/Tag';
+
+type HomeState =
+  | 'loading'
+  | 'locating'
+  | 'permission'
+  | 'noFix'
+  | 'outside'
+  | 'staticOffline'
+  | 'staticError'
+  | 'liveOffline'
+  | 'liveError'
+  | 'closed'
+  | 'noBus'
+  | 'ready';
+
+function useDistanceText() {
+  const { locale } = useI18n();
+  return (km: number | null) => {
+    if (km === null) return '';
+    const parts = distanceParts(km, locale);
+    return parts ? `${parts.value} ${parts.unit}` : '';
+  };
+}
 
 export default function HomeScreen() {
   const router = useRouter();
+  const focused = useIsFocused();
+  const insets = useSafeAreaInsets();
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const live = useLiveData();
+  const location = useLocation();
   const { favoriteCorridors, toggleFavoriteCorridor } = useAuth();
-
-  const [locationInfo, setLocationInfo] = useState<DeviceLocationResult | null>(null);
-  const [corridors, setCorridors] = useState<Corridor[]>([]);
-  const [stops, setStops] = useState<Stop[]>([]);
-  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { setMyStop } = useMyStop();
+  const my = useMyShelter();
+  const distanceText = useDistanceText();
+  const corridorMeta = useCorridorMeta();
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
-  const loadHome = useCallback(async (isRefresh = false) => {
-    if (isRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
+  const corridorById = useMemo(() => new Map(live.corridors.map((k) => [k.id, k])), [live.corridors]);
+  const favorites = live.corridors.filter((k) => favoriteCorridors.includes(k.id));
+  const shelterCorridors = my.shelter.map((s) => corridorById.get(s.corridor)).filter((k): k is Corridor => Boolean(k));
+
+  const state: HomeState = (() => {
+    if (!my.anchor) {
+      if (location.permission === 'unknown') return 'loading';
+      if (location.permission !== 'granted') return 'permission';
+      if (location.fix === 'locating' || location.fix === 'idle') return 'locating';
+      if (location.position && !location.inBandung) return 'outside';
+      if (live.staticState === 'loading') return 'loading';
+      if (live.staticState === 'error') return live.errorKind === 'offline' ? 'staticOffline' : 'staticError';
+      if (location.fix === 'error') return 'noFix';
+      return 'loading';
     }
-    setError(null);
-
-    try {
-      const [loc, corridorItems, stopItems, vehicleItems] = await Promise.all([
-        getCurrentBandungLocation(),
-        getCorridors(),
-        getStops(),
-        getVehicles(),
-      ]);
-      setLocationInfo(loc);
-      setCorridors(corridorItems);
-      setStops(stopItems);
-      setVehicles(vehicleItems);
-    } catch (err) {
-      setError(getApiErrorMessage(err));
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
+    if (live.liveState === 'loading') return 'loading';
+    if (live.liveState === 'error') return live.errorKind === 'offline' ? 'liveOffline' : 'liveError';
+    if (my.arrivalsState === 'loading') return 'loading';
+    if (my.arrivalsState === 'error') return my.arrivalsError === 'offline' ? 'liveOffline' : 'liveError';
+    if (my.arrivals.length === 0) {
+      const anyOpen = shelterCorridors.some((k) => isWithinHours(parseOperatingHours(k.operating_hours), live.now));
+      return shelterCorridors.length > 0 && !anyOpen ? 'closed' : 'noBus';
     }
-  }, []);
+    return 'ready';
+  })();
 
-  useEffect(() => {
-    loadHome();
-  }, [loadHome]);
-
-  const refLat = locationInfo?.latitude ?? BANDUNG_CENTER.latitude;
-  const refLng = locationInfo?.longitude ?? BANDUNG_CENTER.longitude;
-
-  const nearestStops = useMemo(() => {
-    return stops
-      .map((stop) => ({
-        stop,
-        distanceKm: calculateDistanceKm(refLat, refLng, stop.latitude, stop.longitude),
-      }))
-      .sort((a, b) => a.distanceKm - b.distanceKm)
-      .slice(0, 5);
-  }, [stops, refLat, refLng]);
-
-  const savedCorridors = useMemo(() => {
-    return corridors.filter((c) => favoriteCorridors.includes(c.id));
-  }, [corridors, favoriteCorridors]);
-
-  const activeVehicles = useMemo(() => {
-    return [...vehicles]
-      .sort((a, b) => a.eta_next_stop_min - b.eta_next_stop_min)
-      .slice(0, 4);
-  }, [vehicles]);
-
-  const openCorridor = (corridor: Corridor) => {
-    router.push({
-      pathname: '/corridor/[id]',
-      params: {
-        id: corridor.id,
-        code: corridor.code,
-        name: corridor.name,
-      },
-    });
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await Promise.all([live.reload(), location.permission === 'granted' ? location.refreshPosition() : Promise.resolve()]);
+    setRefreshing(false);
   };
 
-  if (loading) {
-    return (
-      <View style={styles.screen}>
-        <LoadingState message="Memuat beranda transportasi Bandung" />
-      </View>
-    );
-  }
-
-  if (error) {
-    return (
-      <View style={styles.screen}>
-        <ErrorState message={error} onRetry={() => loadHome()} />
-      </View>
-    );
-  }
-
-  const outsideBandung = locationInfo?.status === 'granted' && !locationInfo.inBandung;
+  const openCorridor = (id: string) => router.push({ pathname: '/corridor/[id]', params: { id } });
+  const openMap = () => router.navigate('/map');
 
   return (
-    <ScrollView
-      style={styles.screen}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl
-          refreshing={refreshing}
-          onRefresh={() => loadHome(true)}
-          tintColor={colors.accent}
+    <View style={[styles.screen, { backgroundColor: c.background }]}>
+      {/* Light status bar text over the blue header, only while Beranda is on screen. */}
+      {focused ? <StatusBar style="light" /> : null}
+      <Header
+        state={state}
+        topInset={insets.top}
+        anchor={my.anchor}
+        chosen={my.chosen}
+        distance={distanceText(my.distanceKm)}
+        onChangeStop={() => setPickerOpen(true)}
+      />
+      <ScrollView
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.primary} colors={[c.primary]} />}
+      >
+        <HealthBanner />
+        <Body
+          state={state}
+          arrivals={my.arrivals}
+          corridorById={corridorById}
+          shelterCorridors={shelterCorridors}
+          onOpenCorridor={openCorridor}
+          onOpenMap={openMap}
         />
-      }
-    >
-      {outsideBandung ? (
-        <View style={styles.warningBanner}>
-          <Feather name="alert-triangle" size={16} color={colors.statusRedText} />
-          <View style={styles.bannerTextCol}>
-            <Text style={styles.warningTitle}>Di luar wilayah Kota Bandung</Text>
-            <Text style={styles.warningBody}>{locationInfo?.message}</Text>
+        {state !== 'loading' && state !== 'locating' ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHead}>
+              <T variant="title" accessibilityRole="header">{t('home.favorites')}</T>
+              <Button kind="text" label={t('home.manage')} onPress={() => router.navigate('/account')} />
+            </View>
+            {favorites.length === 0 ? (
+              <T variant="secondary" color="text2">{t('home.favoritesEmpty')}</T>
+            ) : (
+              favorites.map((k, i) => (
+                <CorridorRow
+                  key={k.id}
+                  corridor={k}
+                  meta={corridorMeta(k)}
+                  last={i === favorites.length - 1}
+                  onPress={() => openCorridor(k.id)}
+                  favorite
+                  onToggleFavorite={() => toggleFavoriteCorridor(k.id)}
+                />
+              ))
+            )}
           </View>
-        </View>
-      ) : locationInfo?.message ? (
-        <View style={styles.infoBanner}>
-          <Feather name="map-pin" size={15} color={colors.accent} />
-          <Text style={styles.infoText}>{locationInfo.message}</Text>
-        </View>
-      ) : null}
+        ) : null}
+      </ScrollView>
+      <StopPicker
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        current={my.anchor}
+        chosen={my.chosen}
+        onPick={(stop) => {
+          setMyStop(stop.id);
+          setPickerOpen(false);
+        }}
+        onUseLocation={() => {
+          setMyStop(null);
+          setPickerOpen(false);
+          if (location.permission !== 'granted') location.requestPermission();
+        }}
+        corridorById={corridorById}
+        distanceText={distanceText}
+      />
+    </View>
+  );
+}
 
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Halte terdekat</Text>
-          <Text style={styles.metaText}>{stops.length} titik Bandung</Text>
-        </View>
+function Header({
+  state,
+  topInset,
+  anchor,
+  chosen,
+  distance,
+  onChangeStop,
+}: {
+  state: HomeState;
+  topInset: number;
+  anchor: Stop | null;
+  chosen: boolean;
+  distance: string;
+  onChangeStop: () => void;
+}) {
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const loading = state === 'loading' || state === 'locating';
+  const offline = state === 'liveOffline';
+  let line1 = '';
+  let line2 = '';
+  if (state === 'permission') {
+    line1 = t('home.locationDenied.header');
+    line2 = t('home.headerNoStop');
+  } else if (state === 'noFix') {
+    line1 = t('home.noFix.header');
+    line2 = t('home.headerNoStop');
+  } else if (state === 'outside') {
+    line1 = t('home.outside.header');
+    line2 = t('home.outside.headerSub');
+  } else if (state === 'staticOffline' || state === 'staticError') {
+    line1 = t('home.offline.found');
+    line2 = t('home.headerNoStop');
+  } else if (anchor) {
+    line1 = chosen ? t('home.chosenStop') : t('home.nearestStop', { distance });
+    line2 = noBreakHyphens(anchor.name);
+  }
 
-        {outsideBandung ? (
-          <EmptyState
-            icon="map-pin"
-            title="Layanan khusus Kota Bandung"
-            description="Halte dan armada hanya ditampilkan untuk pengguna di wilayah Kota Bandung"
-          />
-        ) : nearestStops.length === 0 ? (
-          <EmptyState
-            icon="map-pin"
-            title="Belum ada data halte"
-            description="Tarik ke bawah untuk memuat ulang data halte"
-          />
-        ) : (
-          <View style={styles.stack}>
-            {nearestStops.map(({ stop, distanceKm }) => (
-              <StopCard key={stop.id} stop={stop} distanceKm={distanceKm} />
-            ))}
+  return (
+    <View style={[styles.header, { backgroundColor: c.header, paddingTop: topInset + spacing.lg }]}>
+      {loading ? (
+        <View style={styles.headerSkeleton}>
+          <Skeleton width={160} height={16} onHeader />
+          <Skeleton width={240} height={24} onHeader />
+          <Skeleton width={180} height={20} onHeader />
+          <T variant="secondary" style={{ color: c.headerText2 }}>
+            {state === 'locating' ? t('home.locating') : t('home.loading')}
+          </T>
+        </View>
+      ) : (
+        <>
+          <View style={styles.headerLine}>
+            {anchor && !chosen ? <Icon name="jalan-kaki-header" size={24} variant="light" /> : null}
+            <T variant="body" style={{ color: c.headerText2, flexShrink: 1 }}>{line1}</T>
           </View>
-        )}
+          {anchor ? (
+            <Pressable
+              onPress={onChangeStop}
+              disabled={offline}
+              accessibilityRole="button"
+              accessibilityLabel={t('home.changeStopA11y', { name: anchor.name })}
+              style={({ pressed }) => [styles.stopRow, pressed && { opacity: 0.7 }]}
+            >
+              <View style={styles.stopText}>
+                <T variant="title" style={{ color: c.headerText }}>{line2}</T>
+                {anchor.toward ? (
+                  <T variant="secondary" style={{ color: c.headerText2 }}>
+                    {t('home.toward', { toward: noBreakHyphens(anchor.toward) })}
+                  </T>
+                ) : null}
+              </View>
+              <Icon name="chevron-bawah-header" size={24} opacity={offline ? 0.4 : 1} />
+            </Pressable>
+          ) : (
+            <T variant="title" style={[styles.stopRowStatic, { color: c.headerText }]}>{line2}</T>
+          )}
+          {anchor || state === 'staticOffline' || state === 'staticError' ? <LiveStatus onHeader /> : null}
+        </>
+      )}
+    </View>
+  );
+}
+
+function Body({
+  state,
+  arrivals,
+  corridorById,
+  shelterCorridors,
+  onOpenCorridor,
+  onOpenMap,
+}: {
+  state: HomeState;
+  arrivals: Arrival[];
+  corridorById: Map<string, Corridor>;
+  shelterCorridors: Corridor[];
+  onOpenCorridor: (id: string) => void;
+  onOpenMap: () => void;
+}) {
+  const { t } = useI18n();
+  const live = useLiveData();
+  const location = useLocation();
+  const hoursOf = (k: Corridor) => k.operating_hours;
+
+  switch (state) {
+    case 'loading':
+    case 'locating':
+      return <HeroSkeleton />;
+    case 'permission':
+      return (
+        <StateCard
+          illustration="ilustrasi-gps-ditolak"
+          title={t('home.locationDenied.title')}
+          body={t('home.locationDenied.body')}
+          action={{
+            label:
+              location.permission === 'denied' && !location.canAskAgain
+                ? t('home.locationDenied.openSettings')
+                : t('home.locationDenied.action'),
+            onPress: location.requestPermission,
+          }}
+          secondary={{ label: t('home.locationDenied.secondary'), onPress: onOpenMap }}
+        />
+      );
+    case 'noFix':
+      return (
+        <StateCard
+          illustration="ilustrasi-gps-ditolak"
+          title={t('home.noFix.title')}
+          body={t('home.noFix.body')}
+          action={{ label: t('home.noFix.action'), onPress: location.refreshPosition }}
+          secondary={{ label: t('home.locationDenied.secondary'), onPress: onOpenMap }}
+        />
+      );
+    case 'outside':
+      return (
+        <StateCard
+          illustration="ilustrasi-di-luar-area"
+          title={t('home.outside.title')}
+          body={t('home.outside.body')}
+          action={{ label: t('common.openMap'), onPress: onOpenMap }}
+        />
+      );
+    case 'staticOffline':
+    case 'liveOffline':
+      return (
+        <StateCard
+          illustration="ilustrasi-offline"
+          title={t('home.offline.title')}
+          body={t('home.offline.body')}
+          action={{ label: t('common.retry'), onPress: live.reload }}
+        />
+      );
+    case 'staticError':
+    case 'liveError':
+      return (
+        <StateCard
+          illustration="ilustrasi-server-error"
+          title={t('home.error.title')}
+          body={t('home.error.body')}
+          action={{ label: t('common.retry'), onPress: live.reload }}
+        />
+      );
+    case 'closed': {
+      const k = shelterCorridors[0];
+      return (
+        <StateCard
+          illustration="ilustrasi-tidak-ada-bus"
+          title={t('home.closed.title')}
+          body={k ? t('home.closed.body', { code: `${operatorOf(k)} ${k.code}`, hours: hoursOf(k) }) : undefined}
+          action={{ label: t('home.noBus.action'), onPress: onOpenMap, kind: 'secondary' }}
+        />
+      );
+    }
+    case 'noBus':
+      return (
+        <StateCard
+          illustration="ilustrasi-tidak-ada-bus"
+          title={t('home.noBus.title')}
+          body={t('home.noBus.body')}
+          action={{ label: t('home.noBus.action'), onPress: onOpenMap, kind: 'secondary' }}
+        />
+      );
+    case 'ready':
+      return <Arrivals arrivals={arrivals} corridorById={corridorById} onOpenCorridor={onOpenCorridor} />;
+  }
+}
+
+function Arrivals({
+  arrivals,
+  corridorById,
+  onOpenCorridor,
+}: {
+  arrivals: Arrival[];
+  corridorById: Map<string, Corridor>;
+  onOpenCorridor: (id: string) => void;
+}) {
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const [first, ...rest] = arrivals;
+  const advice = nextLessCrowded(arrivals);
+  const corridor = corridorById.get(first.vehicle.corridor);
+  const level = crowdLevel(first.vehicle);
+  const later = rest.slice(0, NEXT_BUSES_COUNT);
+  const destination = (first.vehicle.toward || corridor?.destination || '').toUpperCase();
+
+  return (
+    <>
+      <View style={[styles.hero, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <Pressable
+          onPress={() => onOpenCorridor(first.vehicle.corridor)}
+          accessibilityRole="button"
+          accessibilityLabel={t('home.nextBusA11y', {
+            plate: first.vehicle.plate_number,
+            toward: first.vehicle.toward,
+            minutes: first.minutes,
+          })}
+        >
+          <View style={[styles.led, { backgroundColor: c.ledHousing }]}>
+            <View style={[styles.ledPlate, { backgroundColor: c.led }]}>
+              <T variant="label" style={{ color: c.ledPlateText, lineHeight: 14 }}>{operatorOf(corridor)}</T>
+              <T variant="bodyStrong" style={{ color: c.ledPlateText, lineHeight: 20 }}>{corridor?.code ?? ''}</T>
+            </View>
+            <T variant="title" style={[styles.ledText, { color: c.led }]}>{noBreakHyphens(destination)}</T>
+          </View>
+          <View style={styles.heroBody}>
+            <View style={styles.heroEta}>
+              <T variant="hero" style={{ color: c.text }}>{first.minutes}</T>
+              <T variant="body" color="text2">{t('common.minLater')}</T>
+            </View>
+            <View style={styles.heroTags}>
+              <CrowdChip status={level} percent={first.vehicle.load_factor} kind="chip" />
+              <Tag kind="estimate" />
+            </View>
+          </View>
+        </Pressable>
+        {advice ? (
+          <View style={[styles.advice, { backgroundColor: c.primarySoft }]}>
+            <View style={styles.adviceText}>
+              <Icon name="headway" size={24} />
+              <T variant="body" style={{ color: c.onPrimarySoft, flex: 1 }}>
+                {t('home.advice', { gap: advice.gapMin, level: t(`crowd.${crowdLevel(advice.next.vehicle)}`) })}
+              </T>
+            </View>
+            <Button label={t('home.adviceAction')} onPress={() => onOpenCorridor(advice.next.vehicle.corridor)} fill />
+          </View>
+        ) : null}
       </View>
 
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Koridor favorit</Text>
-          <Pressable onPress={() => router.push('/(tabs)/corridors')}>
-            <Text style={styles.linkText}>Kelola rute</Text>
-          </Pressable>
-        </View>
-
-        {savedCorridors.length === 0 ? (
-          <View style={styles.emptyBox}>
-            <Text style={styles.emptyTitle}>Belum ada koridor favorit</Text>
-            <Text style={styles.emptyDesc}>
-              Tandai rute harian rumah ke kantor atau kampus dari tab Koridor & Peta
-            </Text>
-          </View>
-        ) : (
-          <View style={styles.stack}>
-            {savedCorridors.map((corridor) => (
-              <CorridorCard
-                key={corridor.id}
-                corridor={corridor}
-                isFavorite
-                onToggleFavorite={() => toggleFavoriteCorridor(corridor.id)}
-                onPress={() => openCorridor(corridor)}
+      {later.length > 0 ? (
+        <View style={styles.section}>
+          <T variant="title" accessibilityRole="header">{t('home.after')}</T>
+          <View>
+            {later.map((a, i) => (
+              <BusRow
+                key={a.vehicle.id}
+                vehicle={a.vehicle}
+                corridor={corridorById.get(a.vehicle.corridor)}
+                minutes={a.minutes}
+                last={i === later.length - 1}
+                onPress={() => onOpenCorridor(a.vehicle.corridor)}
               />
             ))}
           </View>
-        )}
-      </View>
-
-      <View style={styles.section}>
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Pantauan peta & armada aktif</Text>
-          <Text style={styles.metaText}>{vehicles.length} unit beroperasi</Text>
         </View>
+      ) : null}
+    </>
+  );
+}
 
-        {outsideBandung ? (
-          <EmptyState
-            icon="navigation"
-            title="Armada tidak tersedia di lokasi Anda"
-            description="Pantauan armada aktif dibatasi pada koridor dalam Kota Bandung"
-          />
-        ) : activeVehicles.length === 0 ? (
-          <EmptyState
-            icon="navigation"
-            title="Belum ada armada aktif"
-            description="Tarik ke bawah untuk memperbarui posisi armada"
-          />
-        ) : (
-          <View style={styles.stack}>
-            {activeVehicles.map((vehicle) => (
-              <VehicleCard key={vehicle.id} vehicle={vehicle} />
-            ))}
+function HeroSkeleton() {
+  const { c } = useTheme();
+  return (
+    <>
+      <View style={[styles.hero, styles.heroPad, { backgroundColor: c.surface, borderColor: c.border }]}>
+        <Skeleton height={72} radius={radius.sm} />
+        <View style={styles.heroBody}>
+          <Skeleton width={120} height={48} />
+          <View style={styles.heroTags}>
+            <Skeleton width={120} height={32} radius={radius.sm} />
+            <Skeleton width={100} height={32} radius={radius.sm} />
           </View>
-        )}
+        </View>
       </View>
-    </ScrollView>
+      <View>
+        {[0, 1].map((i) => (
+          <DividerRow key={i} last={i === 1}>
+            <Skeleton width={44} height={44} radius={radius.md} />
+            <View style={{ flex: 1, gap: spacing.sm }}>
+              <Skeleton width="70%" height={16} />
+              <Skeleton width="40%" height={16} />
+            </View>
+            <Skeleton width={48} height={24} />
+          </DividerRow>
+        ))}
+      </View>
+    </>
+  );
+}
+
+function StopPicker({
+  visible,
+  onClose,
+  current,
+  chosen,
+  onPick,
+  onUseLocation,
+  corridorById,
+  distanceText,
+}: {
+  visible: boolean;
+  onClose: () => void;
+  current: Stop | null;
+  chosen: boolean;
+  onPick: (stop: Stop) => void;
+  onUseLocation: () => void;
+  corridorById: Map<string, Corridor>;
+  distanceText: (km: number | null) => string;
+}) {
+  const { t } = useI18n();
+  const { stops } = useLiveData();
+  const { position } = useLocation();
+  const from = position ?? current;
+  const options = useMemo(
+    () => (visible && from ? nearestStops(stops, from, STOP_PICKER_COUNT) : []),
+    [visible, from, stops]
+  );
+  return (
+    <Sheet visible={visible} onClose={onClose} title={t('home.picker.title')} subtitle={t('home.picker.body')} closeButton>
+      {chosen ? <Button kind="secondary" label={t('home.picker.useLocation')} onPress={onUseLocation} fill /> : null}
+      <View>
+        {options.map(({ stop, distanceKm }, i) => (
+          <DividerRow
+            key={stop.id}
+            last={i === options.length - 1}
+            onPress={() => onPick(stop)}
+            selected={current?.id === stop.id}
+            accessibilityLabel={`${stop.name}, ${t('home.toward', { toward: stop.toward })}`}
+          >
+            <View style={{ flex: 1, gap: spacing.xs }}>
+              <T variant="bodyStrong">{noBreakHyphens(stop.name)}</T>
+              <T variant="secondary" color="text2">{t('home.toward', { toward: noBreakHyphens(stop.toward) })}</T>
+              <View style={styles.pickerMeta}>
+                <PlateChip corridor={corridorById.get(stop.corridor)} />
+                {position ? (
+                  <T variant="secondary" color="text2" tabular>
+                    {t('home.picker.distance', { distance: distanceText(distanceKm) })}
+                  </T>
+                ) : null}
+              </View>
+            </View>
+            {current?.id === stop.id ? <Icon name="radio-aktif" size={24} /> : <Icon name="radio" size={24} />}
+          </DividerRow>
+        ))}
+      </View>
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    padding: spacing.lg,
-    gap: spacing.xxl,
-  },
-  warningBanner: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: spacing.sm,
+  screen: { flex: 1 },
+  header: { paddingHorizontal: spacing.lg, paddingBottom: spacing.lg, gap: spacing.sm },
+  headerSkeleton: { gap: spacing.md, paddingVertical: spacing.xs },
+  headerLine: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  stopRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 48 },
+  stopRowStatic: { minHeight: 48, textAlignVertical: 'center' },
+  stopText: { flexShrink: 1 },
+  content: { padding: spacing.lg, gap: spacing.xl, paddingBottom: spacing.xxl },
+  hero: { borderRadius: radius.lg, borderWidth: 1, overflow: 'hidden' },
+  heroPad: { padding: spacing.sm, gap: spacing.sm },
+  led: {
+    margin: spacing.sm,
+    borderRadius: radius.sm,
     padding: spacing.md,
-    borderRadius: radius.control,
-    backgroundColor: colors.statusRedBg,
-    borderWidth: 1,
-    borderColor: colors.statusRedBorder,
-  },
-  bannerTextCol: {
-    flex: 1,
-    gap: 2,
-  },
-  warningTitle: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '600',
-    color: colors.statusRedText,
-  },
-  warningBody: {
-    ...typography.meta,
-    color: colors.statusRedText,
-  },
-  infoBanner: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.control,
-    backgroundColor: colors.accentSoft,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-  },
-  infoText: {
-    ...typography.meta,
-    color: colors.accent,
-    flex: 1,
-  },
-  section: {
     gap: spacing.md,
   },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  sectionTitle: {
-    ...typography.sectionTitle,
-  },
-  metaText: {
-    ...typography.meta,
-    ...typography.tabular,
-  },
-  linkText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    color: colors.accent,
-  },
-  stack: {
-    gap: spacing.md,
-  },
-  emptyBox: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.xs,
-  },
-  emptyTitle: {
-    ...typography.cardTitle,
-  },
-  emptyDesc: {
-    ...typography.body,
-    color: colors.textMuted,
-  },
+  ledPlate: { borderRadius: radius.xs, paddingHorizontal: spacing.sm, paddingVertical: spacing.xs, alignItems: 'center' },
+  ledText: { flex: 1, letterSpacing: 1.6 },
+  heroBody: { padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md },
+  heroEta: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
+  heroTags: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.sm },
+  advice: { padding: spacing.lg, gap: spacing.md },
+  adviceText: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
+  section: { gap: spacing.sm },
+  sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  pickerMeta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
 });

@@ -1,658 +1,449 @@
-import React, { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { useRouter } from 'expo-router';
-import { Feather } from '@expo/vector-icons';
-import { LoadingState } from '../../src/components/LoadingState';
+import { useFocusEffect, useRouter } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, TextInput, TextInputProps, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { CorridorRow, DividerRow } from '../../src/components/Rows';
+import { PASSWORD_MIN_LENGTH } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
-import { getApiErrorMessage } from '../../src/services/api';
-import { getCorridors } from '../../src/services/transitService';
-import { colors, radius, spacing, typography } from '../../src/theme/tokens';
-import { Corridor } from '../../src/types/transit';
+import { useLiveData } from '../../src/context/LiveDataContext';
+import { Language, useI18n } from '../../src/i18n';
+import { Icon } from '../../src/icons/Icon';
+import { classifyApiError, serverMessage } from '../../src/logic/errors';
+import { initialOf } from '../../src/logic/format';
+import { reportReturn } from '../../src/state/reportFlow';
+import { ThemePreference, useTheme } from '../../src/theme/ThemeContext';
+import { radius, spacing, TOUCH } from '../../src/theme/tokens';
+import { Button } from '../../src/ui/Button';
+import { IconButton } from '../../src/ui/IconButton';
+import { plateLabel } from '../../src/ui/Plate';
+import { Sheet } from '../../src/ui/Sheet';
+import { Skeleton } from '../../src/ui/Skeleton';
+import { Snackbar } from '../../src/ui/Snackbar';
+import { StateCard } from '../../src/ui/StateCard';
+import { T } from '../../src/ui/T';
 
-type AuthMode = 'login' | 'register';
+type Mode = 'login' | 'register';
+type FieldErrors = Partial<Record<'name' | 'email' | 'password' | 'passwordConfirm', string>>;
+
+/** The public demo account from README.md section 3; the button only fills the form. */
+const DEMO_EMAIL = 'demo@transitku.id';
+const DEMO_PASSWORD = 'transitku123';
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+/** Opens the report form on top of the Laporan tab, so closing or sending it lands there. */
+function openReportFormFromReports(router: ReturnType<typeof useRouter>) {
+  router.navigate('/reports');
+  router.push('/report/new');
+}
 
 export default function AccountScreen() {
+  const insets = useSafeAreaInsets();
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const { user, isHydrating } = useAuth();
+  const [langOpen, setLangOpen] = useState(false);
+  const [themeOpen, setThemeOpen] = useState(false);
+  const [snack, setSnack] = useState<{ message: string; undo?: () => void } | null>(null);
+  const hideSnack = useCallback(() => setSnack(null), []);
+
+  return (
+    <View style={[styles.screen, { backgroundColor: c.background, paddingTop: insets.top }]}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+          {isHydrating ? <SessionSkeleton /> : user ? <Profile onSnack={setSnack} /> : <AuthForm />}
+          <Settings onLanguage={() => setLangOpen(true)} onTheme={() => setThemeOpen(true)} />
+          {user && !isHydrating ? <SignOut /> : null}
+        </ScrollView>
+      </KeyboardAvoidingView>
+      <LanguageSheet visible={langOpen} onClose={() => setLangOpen(false)} />
+      <ThemeSheet visible={themeOpen} onClose={() => setThemeOpen(false)} />
+      <Snackbar
+        message={snack?.message ?? null}
+        onHide={hideSnack}
+        action={snack?.undo ? { label: t('common.undo'), onPress: snack.undo } : undefined}
+      />
+    </View>
+  );
+}
+
+function AuthForm() {
   const router = useRouter();
-  const {
-    user,
-    token,
-    favoriteCorridors,
-    isHydrating,
-    signIn,
-    signUp,
-    signOut,
-    toggleFavoriteCorridor,
-  } = useAuth();
-  const [mode, setMode] = useState<AuthMode>('login');
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const { signIn, signUp } = useAuth();
+  const live = useLiveData();
+  const [mode, setMode] = useState<Mode>('login');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [passwordConfirm, setPasswordConfirm] = useState('');
+  const [errors, setErrors] = useState<FieldErrors>({});
+  const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-  const [allCorridors, setAllCorridors] = useState<Corridor[]>([]);
+  // No connection: the last shared request failed without any response.
+  const offline = live.errorKind === 'offline';
 
-  useEffect(() => {
-    getCorridors()
-      .then(setAllCorridors)
-      .catch(() => setAllCorridors([]));
-  }, [user]);
-
-  const savedCorridorItems = allCorridors.filter((c) => favoriteCorridors.includes(c.id));
-
-  const handleUseDemo = () => {
-    setMode('login');
-    setEmail('demo@transitku.id');
-    setPassword('transitku123');
-    setErrorMessage(null);
-    setStatusMessage('Kredensial akun demo siap digunakan');
+  const switchMode = (next: Mode) => {
+    setMode(next);
+    setErrors({});
+    setFormError(null);
   };
 
-  const handleSwitchMode = (nextMode: AuthMode) => {
-    setMode(nextMode);
-    setErrorMessage(null);
-    setStatusMessage(null);
+  const afterSignIn = () => {
+    if (reportReturn.consume()) openReportFormFromReports(router);
   };
 
-  const handleSubmit = async () => {
-    setErrorMessage(null);
-    setStatusMessage(null);
-
-    if (mode === 'login') {
-      if (!email.trim() || !password) {
-        setErrorMessage('Email dan kata sandi wajib diisi');
-        return;
-      }
-
-      setSubmitting(true);
-      try {
-        await signIn({ identity: email.trim(), password });
-      } catch (err) {
-        setErrorMessage(getApiErrorMessage(err, 'Login gagal. Periksa email dan kata sandi'));
-      } finally {
-        setSubmitting(false);
-      }
-      return;
-    }
-
-    if (!name.trim() || !email.trim() || !password || !passwordConfirm) {
-      setErrorMessage('Seluruh kolom pendaftaran wajib diisi');
-      return;
-    }
-
-    if (password.length < 8) {
-      setErrorMessage('Kata sandi minimal 8 karakter');
-      return;
-    }
-
-    if (password !== passwordConfirm) {
-      setErrorMessage('Konfirmasi kata sandi tidak cocok');
-      return;
-    }
+  const submit = async () => {
+    const found: FieldErrors = {};
+    if (mode === 'register' && !name.trim()) found.name = t('account.error.required');
+    if (!email.trim()) found.email = t('account.error.required');
+    else if (!EMAIL_PATTERN.test(email.trim())) found.email = t('account.error.email');
+    if (!password) found.password = t('account.error.required');
+    else if (mode === 'register' && password.length < PASSWORD_MIN_LENGTH)
+      found.password = t('account.error.passwordShort', { n: PASSWORD_MIN_LENGTH });
+    if (mode === 'register' && password !== passwordConfirm) found.passwordConfirm = t('account.error.passwordMismatch');
+    setErrors(found);
+    setFormError(null);
+    if (Object.keys(found).length > 0) return;
 
     setSubmitting(true);
     try {
-      await signUp({
-        name: name.trim(),
-        email: email.trim(),
-        password,
-        passwordConfirm,
-      });
-    } catch (err) {
-      setErrorMessage(getApiErrorMessage(err, 'Pendaftaran gagal. Coba lagi'));
+      if (mode === 'login') await signIn({ identity: email.trim(), password });
+      else await signUp({ name: name.trim(), email: email.trim(), password, passwordConfirm });
+      afterSignIn();
+    } catch (error) {
+      const kind = classifyApiError(error);
+      if (kind === 'offline') setFormError(t('error.offline'));
+      else if (kind === 'server') setFormError(t('error.server'));
+      else if (mode === 'login') {
+        setFormError(t('account.error.wrong'));
+        setErrors({ password: ' ' });
+      } else setFormError(t('account.error.register', { message: serverMessage(error) ?? t('error.unknown') }));
     } finally {
       setSubmitting(false);
     }
   };
-
-  const handleLogout = async () => {
-    setSubmitting(true);
-    try {
-      await signOut();
-      setPassword('');
-      setPasswordConfirm('');
-      setStatusMessage('Anda telah keluar dari akun');
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  if (isHydrating) {
-    return (
-      <View style={styles.screen}>
-        <LoadingState message="Memeriksa sesi login" />
-      </View>
-    );
-  }
-
-  if (user && token) {
-    const tokenPreview = `${token.slice(0, 16)}...${token.slice(-8)}`;
-    return (
-      <ScrollView style={styles.screen} contentContainerStyle={styles.content}>
-        <View style={styles.profileCard}>
-          <View style={styles.avatarBox}>
-            <Feather name="user" size={20} color={colors.accent} />
-          </View>
-          <View style={styles.profileInfo}>
-            <View style={styles.sessionBadge}>
-              <View style={styles.sessionDot} />
-              <Text style={styles.sessionText}>Sesi aktif</Text>
-            </View>
-            <Text style={styles.profileName}>{user.name || 'Komuter TransitKu'}</Text>
-            <Text style={styles.profileEmail}>{user.email}</Text>
-          </View>
-        </View>
-
-        <View style={styles.detailCard}>
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>ID pengguna</Text>
-            <Text style={styles.detailValue}>{user.id}</Text>
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Token JWT</Text>
-            <Text style={styles.detailValue}>{tokenPreview}</Text>
-          </View>
-          <View style={styles.divider} />
-          <View style={styles.detailRow}>
-            <Text style={styles.detailLabel}>Koridor favorit tersinkron</Text>
-            <Text style={styles.detailValue}>{favoriteCorridors.length} rute</Text>
-          </View>
-        </View>
-
-        <View style={styles.detailCard}>
-          <View style={styles.detailRow}>
-            <Text style={styles.sectionTitle}>Koridor favorit Anda</Text>
-            <Pressable onPress={() => router.push('/(tabs)/corridors')}>
-              <Text style={styles.linkText}>Tambah</Text>
-            </Pressable>
-          </View>
-
-          {savedCorridorItems.length === 0 ? (
-            <Text style={styles.emptyMeta}>
-              Belum ada koridor favorit tersimpan. Tandai rute di tab Koridor & Peta.
-            </Text>
-          ) : (
-            savedCorridorItems.map((corridor) => (
-              <View key={corridor.id} style={styles.favRow}>
-                <Pressable
-                  style={styles.favInfo}
-                  onPress={() =>
-                    router.push({
-                      pathname: '/corridor/[id]',
-                      params: { id: corridor.id, code: corridor.code, name: corridor.name },
-                    })
-                  }
-                >
-                  <Text style={styles.favCode}>{corridor.code}</Text>
-                  <Text style={styles.favName} numberOfLines={1}>
-                    {corridor.name}
-                  </Text>
-                </Pressable>
-                <Pressable
-                  onPress={() => toggleFavoriteCorridor(corridor.id)}
-                  hitSlop={8}
-                >
-                  <Feather name="trash-2" size={15} color={colors.textMuted} />
-                </Pressable>
-              </View>
-            ))
-          )}
-        </View>
-
-        <Pressable
-          style={({ pressed }) => [
-            styles.logoutBtn,
-            pressed && styles.pressed,
-            submitting && styles.disabled,
-          ]}
-          onPress={handleLogout}
-          disabled={submitting}
-        >
-          <Feather name="log-out" size={16} color={colors.statusRedText} />
-          <Text style={styles.logoutBtnText}>Logout</Text>
-        </Pressable>
-      </ScrollView>
-    );
-  }
 
   return (
-    <KeyboardAvoidingView
-      style={styles.screen}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.content}
-        keyboardShouldPersistTaps="handled"
-      >
-        <View style={styles.segmentedControl}>
-          <Pressable
-            style={[styles.segmentBtn, mode === 'login' && styles.segmentBtnActive]}
-            onPress={() => handleSwitchMode('login')}
-          >
-            <Text
-              style={[styles.segmentText, mode === 'login' && styles.segmentTextActive]}
-            >
-              Masuk
-            </Text>
-          </Pressable>
-          <Pressable
-            style={[styles.segmentBtn, mode === 'register' && styles.segmentBtnActive]}
-            onPress={() => handleSwitchMode('register')}
-          >
-            <Text
-              style={[
-                styles.segmentText,
-                mode === 'register' && styles.segmentTextActive,
-              ]}
-            >
-              Daftar
-            </Text>
-          </Pressable>
+    <View style={styles.section}>
+      {offline ? (
+        <View style={[styles.offline, { backgroundColor: c.surface, borderColor: c.border }]} accessibilityRole="alert">
+          <Icon name="state-offline" size={24} />
+          <T variant="secondary" style={styles.flex}>{t('account.offline')}</T>
         </View>
+      ) : null}
+      <View style={styles.intro}>
+        <T variant="display" accessibilityRole="header">{mode === 'login' ? t('account.title') : t('account.register.title')}</T>
+        <T variant="secondary" color="text2" style={styles.lh}>{mode === 'login' ? t('account.intro') : t('account.register.intro')}</T>
+      </View>
 
-        <View style={styles.formCard}>
-          <View style={styles.formHeader}>
-            <Text style={styles.formTitle}>
-              {mode === 'login' ? 'Masuk ke TransitKu' : 'Buat akun komuter'}
-            </Text>
-            <Text style={styles.formSubtitle}>
-              {mode === 'login'
-                ? 'Masuk untuk menyinkronkan koridor favorit dan laporan warga'
-                : 'Gunakan email aktif untuk mendaftar pada layanan akun TransitKu'}
-            </Text>
-          </View>
+      {mode === 'register' ? (
+        <Field label={t('account.name')} value={name} onChangeText={setName} error={errors.name} autoComplete="name" textContentType="name" />
+      ) : null}
+      <Field
+        label={t('account.email')}
+        value={email}
+        onChangeText={setEmail}
+        error={errors.email}
+        placeholder={t('account.emailPlaceholder')}
+        keyboardType="email-address"
+        autoCapitalize="none"
+        autoComplete="email"
+        textContentType="emailAddress"
+      />
+      <PasswordField
+        label={t('account.password')}
+        value={password}
+        onChangeText={setPassword}
+        error={errors.password}
+        helper={mode === 'register' ? t('account.passwordHelper', { n: PASSWORD_MIN_LENGTH }) : undefined}
+        message={mode === 'login' ? formError ?? undefined : undefined}
+      />
+      {mode === 'register' ? (
+        <PasswordField label={t('account.passwordRepeat')} value={passwordConfirm} onChangeText={setPasswordConfirm} error={errors.passwordConfirm} />
+      ) : null}
+      {mode === 'register' && formError ? <T variant="secondary" color="error">{formError}</T> : null}
 
-          {errorMessage ? (
-            <View style={styles.errorBanner}>
-              <Feather name="alert-circle" size={16} color={colors.statusRedText} />
-              <Text style={styles.errorText}>{errorMessage}</Text>
-            </View>
-          ) : null}
+      <Button
+        label={mode === 'login' ? t('account.signIn') : t('account.signUp')}
+        onPress={submit}
+        disabled={submitting || offline}
+        fill
+      />
+      <View style={styles.switchRow}>
+        <T variant="secondary" color="text2">{mode === 'login' ? t('account.noAccount') : t('account.haveAccount')}</T>
+        <Button
+          kind="text"
+          label={mode === 'login' ? t('account.signUpLink') : t('account.signInLink')}
+          onPress={() => switchMode(mode === 'login' ? 'register' : 'login')}
+        />
+      </View>
+      {mode === 'login' ? (
+        <Button
+          kind="secondary"
+          label={t('account.fillDemo')}
+          fill
+          onPress={() => {
+            setEmail(DEMO_EMAIL);
+            setPassword(DEMO_PASSWORD);
+            setErrors({});
+            setFormError(null);
+          }}
+        />
+      ) : null}
+    </View>
+  );
+}
 
-          {statusMessage ? (
-            <View style={styles.infoBanner}>
-              <Feather name="info" size={16} color={colors.accent} />
-              <Text style={styles.infoText}>{statusMessage}</Text>
-            </View>
-          ) : null}
+interface FieldProps extends TextInputProps {
+  label: string;
+  error?: string;
+  helper?: string;
+  message?: string;
+  trailing?: React.ReactNode;
+}
 
-          {mode === 'register' ? (
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Nama lengkap</Text>
-              <TextInput
-                style={styles.input}
-                value={name}
-                onChangeText={setName}
-                placeholder="Nama komuter"
-                placeholderTextColor={colors.textMuted}
-                editable={!submitting}
-              />
-            </View>
-          ) : null}
+function Field({ label, error, helper, message, trailing, style, ...input }: FieldProps) {
+  const { c } = useTheme();
+  const hasError = Boolean(error);
+  return (
+    <View style={styles.field}>
+      <T variant="secondary">{label}</T>
+      <View style={[styles.inputBox, { backgroundColor: c.surface, borderColor: hasError ? c.error : c.border, borderWidth: hasError ? 2 : 1 }]}>
+        <TextInput
+          {...input}
+          accessibilityLabel={label}
+          placeholderTextColor={c.text2}
+          style={[styles.input, { color: c.text }, style]}
+        />
+        {trailing}
+      </View>
+      {helper && !error?.trim() ? <T variant="secondary" color="text2">{helper}</T> : null}
+      {error?.trim() ? <T variant="secondary" color="error">{error}</T> : null}
+      {message ? <T variant="secondary" color="error">{message}</T> : null}
+    </View>
+  );
+}
 
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Email</Text>
-            <TextInput
-              style={styles.input}
-              value={email}
-              onChangeText={setEmail}
-              placeholder="nama@transitku.id"
-              placeholderTextColor={colors.textMuted}
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!submitting}
-            />
-          </View>
+function PasswordField(props: Omit<FieldProps, 'secureTextEntry' | 'trailing'>) {
+  const { t } = useI18n();
+  const [visible, setVisible] = useState(false);
+  return (
+    <Field
+      {...props}
+      secureTextEntry={!visible}
+      autoCapitalize="none"
+      autoComplete="password"
+      textContentType="password"
+      trailing={
+        <IconButton
+          icon={visible ? 'sembunyi' : 'lihat'}
+          label={visible ? t('account.hidePassword') : t('account.showPassword')}
+          onPress={() => setVisible((v) => !v)}
+        />
+      }
+    />
+  );
+}
 
-          <View style={styles.fieldGroup}>
-            <Text style={styles.label}>Kata sandi</Text>
-            <TextInput
-              style={styles.input}
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Minimal 8 karakter"
-              placeholderTextColor={colors.textMuted}
-              secureTextEntry
-              editable={!submitting}
-            />
-          </View>
+function Profile({ onSnack }: { onSnack: (s: { message: string; undo?: () => void }) => void }) {
+  const router = useRouter();
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const { user, favoriteCorridors, setFavoriteCorridors } = useAuth();
+  const { corridors } = useLiveData();
+  const favorites = corridors.filter((k) => favoriteCorridors.includes(k.id));
 
-          {mode === 'register' ? (
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>Konfirmasi kata sandi</Text>
-              <TextInput
-                style={styles.input}
-                value={passwordConfirm}
-                onChangeText={setPasswordConfirm}
-                placeholder="Ulangi kata sandi"
-                placeholderTextColor={colors.textMuted}
-                secureTextEntry
-                editable={!submitting}
-              />
-            </View>
-          ) : null}
+  // Coming back from a sign-in requested by the report form.
+  useFocusEffect(
+    useCallback(() => {
+      if (reportReturn.consume()) openReportFormFromReports(router);
+    }, [router])
+  );
 
-          <Pressable
-            style={({ pressed }) => [
-              styles.primaryBtn,
-              pressed && styles.pressed,
-              submitting && styles.disabled,
-            ]}
-            onPress={handleSubmit}
-            disabled={submitting}
-          >
-            {submitting ? (
-              <ActivityIndicator size="small" color={colors.accentText} />
-            ) : (
-              <Text style={styles.primaryBtnText}>
-                {mode === 'login' ? 'Masuk' : 'Daftar sekarang'}
-              </Text>
-            )}
-          </Pressable>
+  const remove = (id: string) => {
+    const before = favoriteCorridors;
+    const corridor = corridors.find((k) => k.id === id);
+    setFavoriteCorridors(before.filter((x) => x !== id));
+    onSnack({
+      message: t('account.favoriteRemoved', { plate: plateLabel(corridor) }),
+      undo: () => setFavoriteCorridors(before),
+    });
+  };
 
-          <Pressable
-            style={({ pressed }) => [styles.demoBtn, pressed && styles.pressed]}
-            onPress={handleUseDemo}
-            disabled={submitting}
-          >
-            <Feather name="key" size={15} color={colors.textPrimary} />
-            <Text style={styles.demoBtnText}>Gunakan Akun Demo</Text>
-          </Pressable>
+  if (!user) return null;
+  return (
+    <View style={styles.section}>
+      <View style={styles.profileHead}>
+        <View style={[styles.avatar, { backgroundColor: c.primarySoft }]} accessibilityElementsHidden>
+          <T variant="title" style={{ color: c.primaryText }}>{initialOf(user.name || user.email)}</T>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+        <View style={styles.flex}>
+          <T variant="title" accessibilityRole="header">{user.name || user.email}</T>
+          <T variant="secondary" color="text2">{user.email}</T>
+        </View>
+      </View>
+
+      <View>
+        <View style={styles.sectionHead}>
+          <T variant="bodyStrong" accessibilityRole="header">{t('account.favorites')}</T>
+          {favorites.length > 0 ? (
+            <T variant="secondary" color="text2" tabular>{t('account.favoriteCount', { n: favorites.length })}</T>
+          ) : null}
+        </View>
+        {favorites.length === 0 ? (
+          <StateCard
+            bare
+            illustration="ilustrasi-favorit-kosong"
+            title={t('account.favoritesEmpty.title')}
+            body={t('account.favoritesEmpty.body')}
+            action={{ label: t('common.openMap'), onPress: () => router.navigate('/map'), kind: 'secondary' }}
+          />
+        ) : (
+          <>
+            {favorites.map((k, i) => (
+              <CorridorRow
+                key={k.id}
+                corridor={k}
+                last={i === favorites.length - 1}
+                favorite
+                onToggleFavorite={() => remove(k.id)}
+                onPress={() => router.push({ pathname: '/corridor/[id]', params: { id: k.id } })}
+              />
+            ))}
+            <Button kind="text" label={t('account.addFromMap')} onPress={() => router.navigate('/map')} />
+          </>
+        )}
+      </View>
+    </View>
+  );
+}
+
+function Settings({ onLanguage, onTheme }: { onLanguage: () => void; onTheme: () => void }) {
+  const { t, lang } = useI18n();
+  const { preference } = useTheme();
+  return (
+    <View style={styles.sectionTight}>
+      <T variant="bodyStrong" accessibilityRole="header">{t('account.settings')}</T>
+      <DividerRow onPress={onLanguage} accessibilityLabel={`${t('account.language')}, ${t(`language.current.${lang}`)}`}>
+        <View style={styles.flex}>
+          <T variant="body">{t('account.language')}</T>
+          <T variant="secondary" color="text2">{t(`language.current.${lang}`)}</T>
+        </View>
+        <Icon name="buka" size={24} />
+      </DividerRow>
+      <DividerRow last onPress={onTheme} accessibilityLabel={`${t('account.theme')}, ${t(`theme.${preference}`)}`}>
+        <View style={styles.flex}>
+          <T variant="body">{t('account.theme')}</T>
+          <T variant="secondary" color="text2">{t(`theme.${preference}`)}</T>
+        </View>
+        <Icon name="buka" size={24} />
+      </DividerRow>
+    </View>
+  );
+}
+
+function SignOut() {
+  const { t } = useI18n();
+  const { signOut } = useAuth();
+  return <Button kind="danger" label={t('account.signOut')} onPress={signOut} fill />;
+}
+
+function LanguageSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { t, lang, setLanguage } = useI18n();
+  const options: Language[] = ['id', 'en'];
+  return (
+    <Sheet visible={visible} onClose={onClose} title={t('account.languageSheet.title')} subtitle={t('account.languageSheet.body')}>
+      <View accessibilityRole="radiogroup">
+        {options.map((option, i) => (
+          <Pressable
+            key={option}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: lang === option }}
+            onPress={() => {
+              setLanguage(option);
+              onClose();
+            }}
+            style={styles.langRow}
+          >
+            <DividerRow last={i === options.length - 1}>
+              <T variant="body" style={[styles.flex, lang === option && styles.bold]}>{t(`language.${option}`)}</T>
+              <Icon name={lang === option ? 'radio-aktif' : 'radio'} size={24} />
+            </DividerRow>
+          </Pressable>
+        ))}
+      </View>
+    </Sheet>
+  );
+}
+
+function ThemeSheet({ visible, onClose }: { visible: boolean; onClose: () => void }) {
+  const { t } = useI18n();
+  const { preference, setPreference } = useTheme();
+  const options: ThemePreference[] = ['system', 'light', 'dark'];
+  return (
+    <Sheet visible={visible} onClose={onClose} title={t('account.themeSheet.title')} subtitle={t('account.languageSheet.body')}>
+      <View accessibilityRole="radiogroup">
+        {options.map((option, i) => (
+          <Pressable
+            key={option}
+            accessibilityRole="radio"
+            accessibilityState={{ checked: preference === option }}
+            onPress={() => {
+              setPreference(option);
+              onClose();
+            }}
+            style={styles.langRow}
+          >
+            <DividerRow last={i === options.length - 1}>
+              <T variant="body" style={[styles.flex, preference === option && styles.bold]}>{t(`theme.${option}`)}</T>
+              <Icon name={preference === option ? 'radio-aktif' : 'radio'} size={24} />
+            </DividerRow>
+          </Pressable>
+        ))}
+      </View>
+    </Sheet>
+  );
+}
+
+function SessionSkeleton() {
+  return (
+    <View style={styles.section}>
+      <View style={styles.profileHead}>
+        <Skeleton width={56} height={56} radius={28} />
+        <View style={[styles.flex, styles.gap8]}>
+          <Skeleton width={140} height={20} />
+          <Skeleton width={120} height={12} />
+        </View>
+      </View>
+      <Skeleton width={120} height={16} />
+      {[200, 160].map((w, i) => (
+        <DividerRow key={w} last={i === 1}>
+          <Skeleton width={44} height={44} radius={radius.md} />
+          <Skeleton width={w} height={16} />
+        </DividerRow>
+      ))}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    padding: spacing.lg,
-    gap: spacing.lg,
-  },
-  segmentedControl: {
-    flexDirection: 'row',
-    backgroundColor: colors.raised,
-    borderRadius: radius.control,
-    padding: spacing.xs,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  segmentBtn: {
-    flex: 1,
-    height: 36,
-    borderRadius: radius.tag,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  segmentBtnActive: {
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  segmentText: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '500',
-    color: colors.textMuted,
-  },
-  segmentTextActive: {
-    color: colors.textPrimary,
-  },
-  formCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.xl,
-    gap: spacing.lg,
-  },
-  formHeader: {
-    gap: spacing.xs,
-  },
-  formTitle: {
-    ...typography.sectionTitle,
-    fontSize: 18,
-    lineHeight: 24,
-  },
-  formSubtitle: {
-    ...typography.body,
-    color: colors.textMuted,
-  },
-  errorBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.control,
-    backgroundColor: colors.statusRedBg,
-    borderWidth: 1,
-    borderColor: colors.statusRedBorder,
-  },
-  errorText: {
-    ...typography.body,
-    color: colors.statusRedText,
-    flex: 1,
-  },
-  infoBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.control,
-    backgroundColor: colors.accentSoft,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-  },
-  infoText: {
-    ...typography.body,
-    color: colors.accent,
-    flex: 1,
-  },
-  fieldGroup: {
-    gap: 6,
-  },
-  label: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    color: colors.textPrimary,
-  },
-  input: {
-    height: 44,
-    paddingHorizontal: spacing.md,
-    borderRadius: radius.control,
-    backgroundColor: colors.background,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    fontSize: 14,
-    lineHeight: 20,
-    color: colors.textPrimary,
-  },
-  primaryBtn: {
-    height: 46,
-    borderRadius: radius.control,
-    backgroundColor: colors.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  primaryBtnText: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '500',
-    color: colors.accentText,
-  },
-  demoBtn: {
-    height: 42,
-    borderRadius: radius.control,
-    backgroundColor: colors.raised,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  demoBtnText: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '500',
-    color: colors.textPrimary,
-  },
-  profileCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.lg,
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.xl,
-  },
-  avatarBox: {
-    width: 48,
-    height: 48,
-    borderRadius: radius.control,
-    backgroundColor: colors.accentSoft,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  profileInfo: {
-    flex: 1,
-    gap: spacing.xs,
-  },
-  sessionBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-  },
-  sessionDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.statusGreenDot,
-  },
-  sessionText: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '500',
-    color: colors.statusGreenText,
-  },
-  profileName: {
-    ...typography.sectionTitle,
-    fontSize: 18,
-    lineHeight: 24,
-  },
-  profileEmail: {
-    ...typography.body,
-  },
-  detailCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.md,
-  },
-  sectionTitle: {
-    ...typography.cardTitle,
-  },
-  linkText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    color: colors.accent,
-  },
-  emptyMeta: {
-    ...typography.body,
-    color: colors.textMuted,
-  },
-  favRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-    paddingVertical: spacing.xs,
-    borderTopWidth: 1,
-    borderTopColor: colors.border,
-  },
-  favInfo: {
-    flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  favCode: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '600',
-    color: colors.accent,
-    ...typography.tabular,
-  },
-  favName: {
-    ...typography.body,
-    color: colors.textPrimary,
-    flex: 1,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: spacing.md,
-  },
-  detailLabel: {
-    ...typography.meta,
-  },
-  detailValue: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    color: colors.textPrimary,
-    ...typography.tabular,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.border,
-  },
-  logoutBtn: {
-    height: 46,
-    borderRadius: radius.control,
-    backgroundColor: colors.statusRedBg,
-    borderWidth: 1,
-    borderColor: colors.statusRedBorder,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  logoutBtnText: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '500',
-    color: colors.statusRedText,
-  },
-  pressed: {
-    opacity: 0.85,
-  },
-  disabled: {
-    opacity: 0.6,
-  },
+  screen: { flex: 1 },
+  flex: { flex: 1 },
+  gap8: { gap: spacing.sm },
+  content: { padding: spacing.lg, gap: spacing.xl, paddingBottom: spacing.xxl },
+  section: { gap: spacing.lg },
+  sectionTight: { gap: spacing.xs },
+  sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline' },
+  intro: { gap: spacing.xs },
+  lh: { lineHeight: 22 },
+  field: { gap: spacing.xs },
+  inputBox: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.sm, minHeight: TOUCH },
+  input: { flex: 1, fontSize: 16, paddingHorizontal: spacing.md, minHeight: TOUCH },
+  switchRow: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: spacing.xs, flexWrap: 'wrap' },
+  offline: { flexDirection: 'row', gap: spacing.sm, padding: spacing.md, borderRadius: radius.md, borderWidth: 1, alignItems: 'center' },
+  profileHead: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
+  avatar: { width: 56, height: 56, borderRadius: 28, alignItems: 'center', justifyContent: 'center' },
+  langRow: { minHeight: 56 },
+  bold: { fontWeight: '600' },
 });

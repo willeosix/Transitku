@@ -1,32 +1,38 @@
 import axios from 'axios';
-import { api } from './api';
+import {
+  CORRIDORS_PAGE_SIZE,
+  REPORTS_PAGE_SIZE,
+  STOPS_PAGE_SIZE,
+  VEHICLES_PAGE_SIZE,
+} from '../config/constants';
+import { buildReportBody } from '../logic/reports';
 import {
   Corridor,
   CreateCrowdReportPayload,
   CrowdReport,
+  HealthResponse,
   PocketBaseListResponse,
   Stop,
-  TransportMode,
+  StopArrival,
+  StopArrivalsResponse,
   Vehicle,
-  ZoneTag,
 } from '../types/transit';
+import { api, API_BASE_URL } from './api';
 
-export interface CorridorQueryOptions {
-  studentFriendlyOnly?: boolean;
-  mode?: TransportMode;
+/** Reads every page, so a list never gets cut at the page size. */
+async function getAll<T>(path: string, params: Record<string, string | number>, perPage: number): Promise<T[]> {
+  const items: T[] = [];
+  let page = 1;
+  for (;;) {
+    const response = await api.get<PocketBaseListResponse<T>>(path, { params: { ...params, perPage, page } });
+    items.push(...(response.data.items ?? []));
+    if (page >= (response.data.totalPages ?? 1)) return items;
+    page += 1;
+  }
 }
 
-export async function getCorridors(options?: CorridorQueryOptions): Promise<Corridor[]> {
-  const filters: string[] = [];
-  if (options?.studentFriendlyOnly) {
-    filters.push('(student_friendly=true)');
-  }
-  if (options?.mode) {
-    filters.push(`(mode='${options.mode}')`);
-  }
-  const params = filters.length > 0 ? { filter: filters.join(' && '), perPage: 50 } : { perPage: 50 };
-  const response = await api.get<PocketBaseListResponse<Corridor>>('/corridors', { params });
-  return response.data.items ?? [];
+export async function getCorridors(): Promise<Corridor[]> {
+  return getAll<Corridor>('/corridors', { sort: 'code' }, CORRIDORS_PAGE_SIZE);
 }
 
 export async function getCorridorById(id: string): Promise<Corridor> {
@@ -34,98 +40,55 @@ export async function getCorridorById(id: string): Promise<Corridor> {
   return response.data;
 }
 
-export async function getStops(zoneTag?: ZoneTag): Promise<Stop[]> {
-  const params: Record<string, string | number> = { perPage: 200, sort: 'sequence' };
-  if (zoneTag) {
-    params.filter = `(zone_tag='${zoneTag}')`;
-  }
-  const response = await api.get<PocketBaseListResponse<Stop>>('/stops', { params });
-  return response.data.items ?? [];
+/** All stops of both directions. Group them with groupStopsByDirection, not by `sequence` alone. */
+export async function getStops(): Promise<Stop[]> {
+  return getAll<Stop>('/stops', { sort: 'toward,sequence' }, STOPS_PAGE_SIZE);
 }
 
 export async function getStopsByCorridor(corridorId: string): Promise<Stop[]> {
-  const response = await api.get<PocketBaseListResponse<Stop>>('/stops', {
-    params: {
-      filter: `(corridor='${corridorId}')`,
-      sort: 'sequence',
-      perPage: 100,
-    },
-  });
-  return response.data.items ?? [];
+  return getAll<Stop>(
+    '/stops',
+    { filter: `(corridor='${corridorId}')`, sort: 'toward,sequence' },
+    STOPS_PAGE_SIZE
+  );
 }
 
-export async function getVehicles(): Promise<Vehicle[]> {
-  const response = await api.get<PocketBaseListResponse<Vehicle>>('/vehicles', {
-    params: {
-      expand: 'corridor',
-      perPage: 100,
-    },
-  });
-  return response.data.items ?? [];
-}
-
-export async function getVehiclesByCorridor(corridorId: string): Promise<Vehicle[]> {
-  const response = await api.get<PocketBaseListResponse<Vehicle>>('/vehicles', {
-    params: {
-      filter: `(corridor='${corridorId}')`,
-      expand: 'corridor',
-      sort: 'eta_next_stop_min',
-      perPage: 50,
-    },
-  });
-  return response.data.items ?? [];
+/**
+ * Buses with their corridor and next stop. Not sorted by the server: `eta_next_stop_min` is 0 for
+ * buses without a next stop, so sort in the app with sortByEta.
+ */
+export async function getVehicles(corridorId?: string): Promise<Vehicle[]> {
+  const params: Record<string, string> = { expand: 'corridor,next_stop' };
+  if (corridorId) params.filter = `(corridor='${corridorId}')`;
+  return getAll<Vehicle>('/vehicles', params, VEHICLES_PAGE_SIZE);
 }
 
 export async function getCrowdReports(): Promise<CrowdReport[]> {
-  try {
-    const response = await api.get<PocketBaseListResponse<CrowdReport>>('/crowd-reports', {
-      params: {
-        sort: '-created',
-        expand: 'vehicle,stop',
-        perPage: 50,
-      },
-    });
-    return response.data.items ?? [];
-  } catch (error) {
-    if (axios.isAxiosError(error) && error.response?.status === 400) {
-      const fallbackResponse = await api.get<PocketBaseListResponse<CrowdReport>>(
-        '/crowd-reports',
-        {
-          params: {
-            expand: 'vehicle,stop',
-            perPage: 50,
-          },
-        }
-      );
-      return fallbackResponse.data.items ?? [];
-    }
-    throw error;
-  }
+  const response = await api.get<PocketBaseListResponse<CrowdReport>>('/crowd-reports', {
+    params: { sort: '-created', expand: 'vehicle,stop,vehicle.corridor', perPage: REPORTS_PAGE_SIZE },
+  });
+  return response.data.items ?? [];
 }
 
-export async function createCrowdReport(
-  payload: CreateCrowdReportPayload
-): Promise<CrowdReport> {
-  const body: Record<string, string | number | boolean> = {
-    vehicle: payload.vehicle,
-    reporter_name: payload.reporter_name.trim(),
-    report_type: payload.report_type,
-    reported_status: payload.reported_status,
-    note: payload.note.trim(),
-    trust_score: payload.trust_score ?? 80,
-    is_verified: (payload.trust_score ?? 80) >= 80,
-  };
-
-  if (payload.stop) {
-    body.stop = payload.stop;
-  }
-  if (typeof payload.latitude === 'number') {
-    body.latitude = payload.latitude;
-  }
-  if (typeof payload.longitude === 'number') {
-    body.longitude = payload.longitude;
-  }
-
-  const response = await api.post<CrowdReport>('/crowd-reports', body);
+/** Needs a signed-in user: the server answers 401 without a valid token and 429 over the limit. */
+export async function createCrowdReport(payload: CreateCrowdReportPayload): Promise<CrowdReport> {
+  const response = await api.post<CrowdReport>('/crowd-reports', buildReportBody(payload));
   return response.data;
+}
+
+/** Public health check. A 503 still carries `status: "down"`. */
+/** Buses coming to one stop with the server's ETA. 404 when the stop no longer exists. */
+export async function getStopArrivals(stopId: string): Promise<StopArrival[]> {
+  const response = await api.get<StopArrivalsResponse>(`/stops/${encodeURIComponent(stopId)}/arrivals`);
+  return response.data.items ?? [];
+}
+
+export async function getHealth(): Promise<HealthResponse> {
+  try {
+    const response = await axios.get<HealthResponse>(`${API_BASE_URL}/health`, { timeout: 8000 });
+    return response.data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 503) return { status: 'down' };
+    throw error;
+  }
 }

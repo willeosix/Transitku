@@ -1,0 +1,84 @@
+// Every tunable number of the app lives here. Change values here, not in screens.
+
+/** Live data refresh interval for buses (the telemetry worker writes about every 15 s). */
+export const LIVE_REFRESH_MS = 15_000;
+/** Health check interval for the outage banner. */
+export const HEALTH_REFRESH_MS = 60_000;
+/** Bus positions older than this are shown as possibly out of date (backend uses 120 s too). */
+export const STALE_DATA_SEC = 120;
+/** HTTP timeout for API calls. */
+export const API_TIMEOUT_MS = 15_000;
+
+/** Page sizes. Stops: about 393 records for both directions, so 200 cut the list. */
+export const STOPS_PAGE_SIZE = 500;
+export const VEHICLES_PAGE_SIZE = 200;
+export const CORRIDORS_PAGE_SIZE = 50;
+export const REPORTS_PAGE_SIZE = 50;
+
+/** Stops with the same name within this distance count as one shelter on Beranda. */
+export const STOP_CLUSTER_RADIUS_M = 150;
+/** How many stops the "ganti halte" sheet offers. */
+export const STOP_PICKER_COUNT = 8;
+/** How many buses "Setelah itu" shows below the hero. */
+export const NEXT_BUSES_COUNT = 2;
+
+/** Crowding thresholds (load factor %), as in the project brief. */
+export const CROWD_MEDIUM_FROM = 50;
+export const CROWD_HIGH_FROM = 80;
+
+/** Crowd report limits, the same as the server rules (decisions.md 2026-12-07). */
+export const REPORT_NOTE_MAX = 280;
+export const REPORTER_NAME_MAX = 60;
+/** Buses offered in the "Bus yang mana?" list. */
+export const REPORT_BUS_CHOICES = 4;
+
+/** Account rules. */
+export const PASSWORD_MIN_LENGTH = 8;
+
+/** Reminder: notify this many minutes before the estimated arrival. */
+export const REMINDER_LEAD_MIN = 2;
+/** Reminders are capped so a wrong estimate does not fire far in the future. */
+export const REMINDER_MAX_SEC = 30 * 60;
+export const REMINDER_MIN_SEC = 5;
+
+/** Snackbar duration (undo, report sent). */
+export const SNACKBAR_MS = 4_000;
+
+/** Map. */
+export const MAP_STOP_MARKER_LIMIT = 500;
+export const MAP_FIT_MAX_ZOOM = 15;
+/** Peta list sheet: open height, and the pulled-down height that keeps its title visible. */
+export const MAP_SHEET_EXPANDED = 360;
+export const MAP_SHEET_COLLAPSED = 80;
+/** Sheet motion: snap duration, flick speed that decides the direction, and drag distance below which it is a tap. */
+export const SHEET_ANIM_MS = 250;
+export const SHEET_SNAP_VELOCITY = 0.5;
+export const SHEET_TAP_SLOP = 4;
+/** Pulling a modal sheet down this far (dp) closes it. */
+export const SHEET_DISMISS_DISTANCE = 80;
+/** Zoom when the map opens on the user's position (a few blocks around them). */
+export const MAP_USER_ZOOM = 15;
+
+/** Kota Bandung service area. */
+export const BANDUNG_BOUNDS = {
+  minLat: -6.97,
+  maxLat: -6.84,
+  minLng: 107.54,
+  maxLng: 107.72,
+} as const;
+
+export const BANDUNG_CENTER = {
+  latitude: -6.9147,
+  longitude: 107.6098,
+} as const;
+
+/** Storage keys. */
+export const STORAGE_KEYS = {
+  authToken: '@transitku/auth_token',
+  authUser: '@transitku/auth_user',
+  favoriteCorridors: '@transitku/favorite_corridors',
+  language: '@transitku/language',
+  theme: '@transitku/theme',
+  myStopPrefix: '@transitku/my_stop/',
+  reportDraft: '@transitku/report_draft',
+} as const;
