@@ -2,6 +2,30 @@
 
 Newest first. Each entry: date, decision, reason, follow-up. Decisions about the mobile app are in `mobile/docs/decisions.md`.
 
+## 2026-12-08: Crowd reports need GPS near what they report on
+
+- **Context:** a report could be sent from anywhere, or without GPS, about any bus or stop. The location is the only check the server can make.
+- **Decision:** rules in `pocketbase/pb_hooks/report_rules.js`, enforced by `crowd_reports.pb.js` (400 with a message in Bahasa Indonesia):
+  - every report needs `latitude` and `longitude` inside the service area;
+  - `QUEUE` needs `stop`, and the reporter within 300 m of it;
+  - `FULL` needs `vehicle`, and the reporter within 500 m of its latest synced position;
+  - `TRAFFIC` needs GPS only;
+  - new optional field `location_mocked`: when the app says the phone reports a mock location, `trust_score` is 30 (`TRUST_MOCKED`) instead of 90.
+- **Service area, not Kota Bandung:** `BANDUNG_BOUNDS` now covers every MJT stop plus about 1 km (lat -7.06 to -6.83, lng 107.45 to 107.79). The old box was Kota Bandung only, and K3 (Baleendah), K5 (Jatinangor) and K6 (Majalaya) run outside it, so riders there could not have reported at all. The same bounds are in `backend/update_schema_and_seed.py`, which rescores older reports.
+- **Breaking for the app:** a report without GPS used to be accepted with score 75. It is now rejected, so the app must have the location permission before it offers the report form.
+- **Limits:**
+  - `location_mocked` comes from the client. It lowers the score for an honest app; a modified client can send `false`;
+  - a bus position is up to about 15 s old, and only 4 buses per corridor are synced. A FULL report is accepted only for a synced bus within 500 m;
+  - distances are straight lines.
+- **Tested (local docker compose, 2026-12-08, not on the STB):** no GPS 400; Jakarta 400; Bandung 200 (score 90); Jatinangor 200; mocked 200 (score 30); QUEUE without stop 400, unknown stop 400, 1.1 km away 400, 110 m away 200; FULL without vehicle 400, 1.1 km away 400, 110 m from a freshly read bus position 200; multipart with photo and `location_mocked=true` 200; reading reports 200. Unit tests: 36 Node tests pass.
+
+## 2026-12-08: One route line per direction
+
+- **Context:** the MJT source has one route per direction for each corridor, each with its own line (`points`) and stops. `corridors.polyline` kept only one of them. Stops of the other direction were up to 1.3 km away from that line (K1: 7 of 9 stops more than 100 m away).
+- **Decision:** `polyline` is the line of the route heading to the corridor's `destination`. New text field `polyline_return` is the line heading back to `origin`. Each stop belongs to the line whose terminal equals its `toward`.
+- **Check:** after a local sync, all 393 stops are within 45 m of the line of their own direction (largest: K2, 45 m).
+- **Deploy:** run `python3 backend/update_schema_and_seed.py`, then `python3 backend/sync_mjt_bandung.py`, so the field exists and is filled.
+
 ## 2026-12-08: Optional photo evidence for crowd reports
 
 - **Context:** a crowd report ("bus penuh", "antrean", "macet") is only text and a GPS point. A photo lets other commuters judge the report themselves.
