@@ -192,3 +192,9 @@ Newest first. Each entry: date, decision, reason, follow-up.
 - **Decision 6, traffic-level icons:** Lancar, Tersendat and Macet use new icons `lalin-lancar`, `lalin-tersendat` and `lalin-macet` (1, 2 or 3 cars, and the same level bar as `penumpang-*`), so the level does not depend on colour alone. Drawn in `design/src/v4b.py`, exported with `export_rn_icons.py`.
 - **Backend change needed (`report_rules.js`):** QUEUE within 150 m of the stop; FULL rejected beyond 500 m, trust below 60 between 300 and 500 m.
 - **Tested on the Android emulator (2026-12-08):** the 300 to 500 m note with a bus 320 m away; the three traffic icons in light and dark mode. `npm test`: 81 tests pass. **Not yet tested:** the accuracy block on screen (unit tests only), the server tiers (need the backend change), a real phone.
+
+## 2026-12-08: Location checks use the MJT service area, not Kota Bandung (deviation)
+
+- **Context:** the server (`pocketbase/pb_hooks/report_rules.js`, backend PR #4) accepts reports from the whole Metro Jabar Trans service area: every stop plus about 1 km (lat -7.06 to -6.83, lng 107.45 to 107.79). The app still used Kota Bandung (lat -6.97 to -6.84, lng 107.54 to 107.72). A rider in Baleendah, Jatinangor or Majalaya was blocked from reporting by the app although the server would accept the report, and Beranda showed "Di luar Kota Bandung" with no nearest stop, although MJT stops are there.
+- **Decision:** `BANDUNG_BOUNDS` in `src/config/constants.ts` uses the server's area. Reports, the Beranda nearest stop and the map start position all follow it. Texts say "Bandung Raya" or "area layanan Metro Jabar Trans" instead of "Kota Bandung".
+- **Deviation from the brief:** the brief (section 0, job 1) says nearest shelters "within Kota Bandung bounds". The app's scope is now the MJT service area, because the corridors run outside the city and the server already uses this area.
