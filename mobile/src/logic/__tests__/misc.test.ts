@@ -45,8 +45,12 @@ describe('format', () => {
   it('keeps hyphenated stop names on one line', () => {
     expect(noBreakHyphens('Alun-Alun')).toBe('Alun\u2011Alun');
   });
-  it('checks the Kota Bandung service area', () => {
+  it('checks the Metro Jabar Trans service area, the same as the server', () => {
     expect(isWithinBandung({ latitude: -6.91, longitude: 107.61 })).toBe(true);
+    // Jatinangor, Baleendah and Majalaya have MJT stops outside Kota Bandung.
+    expect(isWithinBandung({ latitude: -6.93, longitude: 107.77 })).toBe(true);
+    expect(isWithinBandung({ latitude: -7.0, longitude: 107.62 })).toBe(true);
+    expect(isWithinBandung({ latitude: -7.04, longitude: 107.75 })).toBe(true);
     expect(isWithinBandung({ latitude: -6.2, longitude: 106.8 })).toBe(false);
   });
 });

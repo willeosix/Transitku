@@ -21,6 +21,12 @@ onRecordCreateRequest((e) => {
     reporter_name: record.getString("reporter_name"),
   };
 
+  // 400 with the Indonesian message, plus data.reason.code for apps that show their own text.
+  // Only a ValidationError keeps its code: PocketBase replaces plain objects in `data`.
+  function rejection(error) {
+    return new BadRequestError(error.message, { reason: new ValidationError(error.code, error.message) });
+  }
+
   // Positions of the stop and bus the report points at, for the distance rules.
   function position(collection, id) {
     if (!id) {
@@ -37,7 +43,7 @@ onRecordCreateRequest((e) => {
 
   const error = rules.validateReport(report, refs);
   if (error) {
-    throw new BadRequestError(error);
+    throw rejection(error);
   }
 
   // validateReport has already checked that a FULL report has a bus with a known position.
@@ -59,7 +65,7 @@ onRecordCreateRequest((e) => {
   } catch (err) {
     const photoError = err && err.value && err.value.data && err.value.data.photo;
     if (photoError) {
-      throw new BadRequestError(rules.photoErrorMessage(photoError.code));
+      throw rejection(rules.photoRejection(photoError.code));
     }
     throw err;
   }

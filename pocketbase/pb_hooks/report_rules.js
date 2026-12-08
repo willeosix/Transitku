@@ -81,77 +81,83 @@ function trustScore(latitude, longitude, locationMocked, busDistanceM) {
   return isInBandung(latitude, longitude) ? TRUST_IN_BANDUNG : TRUST_OUTSIDE_BANDUNG;
 }
 
-// Returns an error message for the API client, or null when the report is valid.
+// A rejected report: `code` is stable and lets an app show its own text in the user's language,
+// `message` is the Indonesian text for other API clients.
+function reject(code, message) {
+  return { code: code, message: message };
+}
+
+// Returns { code, message } for the API client, or null when the report is valid.
 // refs holds the records the report points at, loaded by the hook:
 //   refs.stop:    { latitude, longitude } of report.stop, or null when it does not exist;
 //   refs.vehicle: { latitude, longitude } of report.vehicle (its latest position), or null.
 function validateReport(report, refs) {
   refs = refs || {};
   if (REPORT_TYPES.indexOf(report.report_type) === -1) {
-    return "report_type wajib salah satu dari FULL, QUEUE, TRAFFIC.";
+    return reject("invalid_type", "report_type wajib salah satu dari FULL, QUEUE, TRAFFIC.");
   }
 
   const latitude = report.latitude || 0;
   const longitude = report.longitude || 0;
   if (latitude === 0 && longitude === 0) {
-    return "Lokasi GPS wajib dikirim (latitude dan longitude).";
+    return reject("gps_required", "Lokasi GPS wajib dikirim (latitude dan longitude).");
   }
   if (latitude === 0 || longitude === 0) {
-    return "latitude dan longitude harus dikirim bersama.";
+    return reject("gps_incomplete", "latitude dan longitude harus dikirim bersama.");
   }
   if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
-    return "Koordinat di luar rentang yang valid.";
+    return reject("gps_invalid", "Koordinat di luar rentang yang valid.");
   }
   if (!isInBandung(latitude, longitude)) {
-    return "Lokasi di luar area layanan Metro Jabar Trans.";
+    return reject("outside_area", "Lokasi di luar area layanan Metro Jabar Trans.");
   }
 
   if (report.report_type === "QUEUE") {
     if (!report.stop) {
-      return "Laporan QUEUE wajib menyertakan stop.";
+      return reject("stop_required", "Laporan QUEUE wajib menyertakan stop.");
     }
     if (!refs.stop) {
-      return "Halte pada laporan tidak ditemukan.";
+      return reject("stop_not_found", "Halte pada laporan tidak ditemukan.");
     }
     if (distanceM(latitude, longitude, refs.stop.latitude, refs.stop.longitude) > QUEUE_MAX_DISTANCE_M) {
-      return "Lokasimu lebih dari " + QUEUE_MAX_DISTANCE_M + " m dari halte yang dilaporkan.";
+      return reject("too_far_stop", "Lokasimu lebih dari " + QUEUE_MAX_DISTANCE_M + " m dari halte yang dilaporkan.");
     }
   }
 
   if (report.report_type === "FULL") {
     if (!report.vehicle) {
-      return "Laporan FULL wajib menyertakan vehicle.";
+      return reject("vehicle_required", "Laporan FULL wajib menyertakan vehicle.");
     }
     if (!refs.vehicle) {
-      return "Bus pada laporan tidak ditemukan.";
+      return reject("vehicle_not_found", "Bus pada laporan tidak ditemukan.");
     }
     if (!hasGps(refs.vehicle.latitude, refs.vehicle.longitude)) {
-      return "Posisi bus belum diketahui, laporan FULL belum bisa dikirim.";
+      return reject("vehicle_no_position", "Posisi bus belum diketahui, laporan FULL belum bisa dikirim.");
     }
     if (distanceM(latitude, longitude, refs.vehicle.latitude, refs.vehicle.longitude) > FULL_MAX_DISTANCE_M) {
-      return "Lokasimu lebih dari " + FULL_MAX_DISTANCE_M + " m dari posisi bus terakhir.";
+      return reject("too_far_bus", "Lokasimu lebih dari " + FULL_MAX_DISTANCE_M + " m dari posisi bus terakhir.");
     }
   }
 
   if ((report.note || "").length > MAX_NOTE_LENGTH) {
-    return "note maksimal " + MAX_NOTE_LENGTH + " karakter.";
+    return reject("note_too_long", "note maksimal " + MAX_NOTE_LENGTH + " karakter.");
   }
   if ((report.reporter_name || "").length > MAX_NAME_LENGTH) {
-    return "reporter_name maksimal " + MAX_NAME_LENGTH + " karakter.";
+    return reject("name_too_long", "reporter_name maksimal " + MAX_NAME_LENGTH + " karakter.");
   }
   return null;
 }
 
-// PocketBase reports a rejected photo with an English validation code. Returns the message for the
-// API client, in the same language as the other report errors.
-function photoErrorMessage(code) {
-  if (code === "validation_invalid_mime_type") {
-    return "Foto harus berupa gambar " + PHOTO_TYPES_LABEL + ".";
+// PocketBase reports a rejected photo with an English validation code. Returns { code, message } for
+// the API client, like validateReport.
+function photoRejection(pbCode) {
+  if (pbCode === "validation_invalid_mime_type") {
+    return reject("photo_type", "Foto harus berupa gambar " + PHOTO_TYPES_LABEL + ".");
   }
-  if (code === "validation_file_size_limit") {
-    return "Ukuran foto maksimal " + PHOTO_MAX_MB + " MB.";
+  if (pbCode === "validation_file_size_limit") {
+    return reject("photo_too_large", "Ukuran foto maksimal " + PHOTO_MAX_MB + " MB.");
   }
-  return "Foto tidak valid. Kirim satu gambar " + PHOTO_TYPES_LABEL + ", maksimal " + PHOTO_MAX_MB + " MB.";
+  return reject("photo_invalid", "Foto tidak valid. Kirim satu gambar " + PHOTO_TYPES_LABEL + ", maksimal " + PHOTO_MAX_MB + " MB.");
 }
 
 module.exports = {
@@ -172,5 +178,5 @@ module.exports = {
   trustScore,
   PHOTO_MAX_MB,
   validateReport,
-  photoErrorMessage,
+  photoRejection,
 };

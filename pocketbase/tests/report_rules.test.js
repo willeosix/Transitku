@@ -36,11 +36,13 @@ test("FULL near the bus passes", () => {
 });
 
 test("report without GPS is rejected", () => {
-  assert.match(rules.validateReport({ ...valid, latitude: 0, longitude: 0 }, refsNear), /GPS wajib/);
+  assert.equal(rules.validateReport({ ...valid, latitude: 0, longitude: 0 }, refsNear).code, "gps_required");
+  assert.match(rules.validateReport({ ...valid, latitude: 0, longitude: 0 }, refsNear).message, /GPS wajib/);
 });
 
 test("only one coordinate is rejected", () => {
-  assert.match(rules.validateReport({ ...valid, longitude: 0 }, refsNear), /dikirim bersama/);
+  assert.equal(rules.validateReport({ ...valid, longitude: 0 }, refsNear).code, "gps_incomplete");
+  assert.match(rules.validateReport({ ...valid, longitude: 0 }, refsNear).message, /dikirim bersama/);
 });
 
 test("coordinates out of range are rejected", () => {
@@ -48,7 +50,8 @@ test("coordinates out of range are rejected", () => {
 });
 
 test("GPS outside the service area is rejected", () => {
-  assert.match(rules.validateReport({ ...valid, latitude: -6.2, longitude: 106.8 }, refsNear), /di luar area layanan/);
+  assert.equal(rules.validateReport({ ...valid, latitude: -6.2, longitude: 106.8 }, refsNear).code, "outside_area");
+  assert.match(rules.validateReport({ ...valid, latitude: -6.2, longitude: 106.8 }, refsNear).message, /di luar area layanan/);
 });
 
 test("unknown or empty report_type is rejected", () => {
@@ -57,19 +60,23 @@ test("unknown or empty report_type is rejected", () => {
 });
 
 test("FULL without a vehicle is rejected", () => {
-  assert.match(rules.validateReport({ ...valid, vehicle: "" }, refsNear), /wajib menyertakan vehicle/);
+  assert.equal(rules.validateReport({ ...valid, vehicle: "" }, refsNear).code, "vehicle_required");
+  assert.match(rules.validateReport({ ...valid, vehicle: "" }, refsNear).message, /wajib menyertakan vehicle/);
 });
 
 test("FULL with a vehicle that does not exist is rejected", () => {
-  assert.match(rules.validateReport(valid, { vehicle: null }), /Bus pada laporan tidak ditemukan/);
+  assert.equal(rules.validateReport(valid, { vehicle: null }).code, "vehicle_not_found");
+  assert.match(rules.validateReport(valid, { vehicle: null }).message, /Bus pada laporan tidak ditemukan/);
 });
 
 test("FULL with a bus position of 0,0 is rejected", () => {
-  assert.match(rules.validateReport(valid, { vehicle: { latitude: 0, longitude: 0 } }), /Posisi bus belum diketahui/);
+  assert.equal(rules.validateReport(valid, { vehicle: { latitude: 0, longitude: 0 } }).code, "vehicle_no_position");
+  assert.match(rules.validateReport(valid, { vehicle: { latitude: 0, longitude: 0 } }).message, /Posisi bus belum diketahui/);
 });
 
 test("FULL more than 500 m from the bus is rejected", () => {
-  assert.match(rules.validateReport(valid, { vehicle: south(600) }), /500 m dari posisi bus/);
+  assert.equal(rules.validateReport(valid, { vehicle: south(600) }).code, "too_far_bus");
+  assert.match(rules.validateReport(valid, { vehicle: south(600) }).message, /500 m dari posisi bus/);
 });
 
 test("FULL 400 m from the bus passes", () => {
@@ -95,11 +102,13 @@ test("QUEUE near its stop passes", () => {
 });
 
 test("QUEUE without a stop is rejected", () => {
-  assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", vehicle: "" }, refsNear), /wajib menyertakan stop/);
+  assert.equal(rules.validateReport({ ...valid, report_type: "QUEUE", vehicle: "" }, refsNear).code, "stop_required");
+  assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", vehicle: "" }, refsNear).message, /wajib menyertakan stop/);
 });
 
 test("QUEUE with a stop that does not exist is rejected", () => {
-  assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "x" }, { stop: null }), /Halte pada laporan tidak ditemukan/);
+  assert.equal(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "x" }, { stop: null }).code, "stop_not_found");
+  assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "x" }, { stop: null }).message, /Halte pada laporan tidak ditemukan/);
 });
 
 test("QUEUE 140 m from the stop passes", () => {
@@ -107,7 +116,8 @@ test("QUEUE 140 m from the stop passes", () => {
 });
 
 test("QUEUE more than 150 m from the stop is rejected", () => {
-  assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "halte1" }, { stop: south(160) }), /150 m dari halte/);
+  assert.equal(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "halte1" }, { stop: south(160) }).code, "too_far_stop");
+  assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "halte1" }, { stop: south(160) }).message, /150 m dari halte/);
 });
 
 test("TRAFFIC needs only GPS", () => {
@@ -124,15 +134,25 @@ test("note at the limit passes", () => {
 });
 
 test("photo with a non-image content type gets a message naming the allowed types", () => {
-  assert.match(rules.photoErrorMessage("validation_invalid_mime_type"), /JPEG, PNG, atau WebP/);
+  assert.match(rules.photoRejection("validation_invalid_mime_type").message, /JPEG, PNG, atau WebP/);
 });
 
 test("photo over the size limit gets a message with the limit", () => {
-  assert.match(rules.photoErrorMessage("validation_file_size_limit"), new RegExp(rules.PHOTO_MAX_MB + " MB"));
+  assert.match(rules.photoRejection("validation_file_size_limit").message, new RegExp(rules.PHOTO_MAX_MB + " MB"));
 });
 
 test("unknown photo error still gets a message for the client", () => {
-  const message = rules.photoErrorMessage("something_else");
+  const message = rules.photoRejection("something_else").message;
   assert.match(message, /Foto tidak valid/);
   assert.match(message, /JPEG, PNG, atau WebP/);
+});
+
+test("every rejection carries a stable code for apps", () => {
+  assert.equal(rules.validateReport({ ...valid, report_type: "FAKE" }, refsNear).code, "invalid_type");
+  assert.equal(rules.validateReport({ ...valid, latitude: -95 }, refsNear).code, "gps_invalid");
+  assert.equal(rules.validateReport({ ...valid, note: "x".repeat(rules.MAX_NOTE_LENGTH + 1) }, refsNear).code, "note_too_long");
+  assert.equal(rules.validateReport({ ...valid, reporter_name: "x".repeat(rules.MAX_NAME_LENGTH + 1) }, refsNear).code, "name_too_long");
+  assert.equal(rules.photoRejection("validation_invalid_mime_type").code, "photo_type");
+  assert.equal(rules.photoRejection("validation_file_size_limit").code, "photo_too_large");
+  assert.equal(rules.photoRejection("something_else").code, "photo_invalid");
 });

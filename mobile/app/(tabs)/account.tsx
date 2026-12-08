@@ -8,7 +8,7 @@ import { useAuth } from '../../src/context/AuthContext';
 import { useLiveData } from '../../src/context/LiveDataContext';
 import { Language, useI18n } from '../../src/i18n';
 import { Icon } from '../../src/icons/Icon';
-import { classifyApiError, serverMessage } from '../../src/logic/errors';
+import { classifyApiError, SignUpProblem, signUpProblems } from '../../src/logic/errors';
 import { initialOf } from '../../src/logic/format';
 import { reportReturn } from '../../src/state/reportFlow';
 import { ThemePreference, useTheme } from '../../src/theme/ThemeContext';
@@ -93,6 +93,23 @@ function AuthForm() {
     if (reportReturn.consume()) openReportFormFromReports(router);
   };
 
+  const signUpText = (problem: SignUpProblem): string => {
+    switch (problem) {
+      case 'emailTaken':
+        return t('account.error.emailTaken');
+      case 'email':
+        return t('account.error.email');
+      case 'passwordShort':
+        return t('account.error.passwordShort', { n: PASSWORD_MIN_LENGTH });
+      case 'passwordMismatch':
+        return t('account.error.passwordMismatch');
+      case 'required':
+        return t('account.error.required');
+      default:
+        return t('account.error.invalid');
+    }
+  };
+
   const submit = async () => {
     const found: FieldErrors = {};
     if (mode === 'register' && !name.trim()) found.name = t('account.error.required');
@@ -118,7 +135,16 @@ function AuthForm() {
       else if (mode === 'login') {
         setFormError(t('account.error.wrong'));
         setErrors({ password: ' ' });
-      } else setFormError(t('account.error.register', { message: serverMessage(error) ?? t('error.unknown') }));
+      } else {
+        // PocketBase words its field errors in English; show the app's own text per field.
+        const problems = signUpProblems(error);
+        const fieldErrors: FieldErrors = {};
+        for (const [field, problem] of Object.entries(problems) as [keyof FieldErrors, SignUpProblem][]) {
+          fieldErrors[field] = signUpText(problem);
+        }
+        setErrors(fieldErrors);
+        setFormError(t(Object.keys(fieldErrors).length > 0 ? 'account.error.registerFields' : 'account.error.registerFailed'));
+      }
     } finally {
       setSubmitting(false);
     }

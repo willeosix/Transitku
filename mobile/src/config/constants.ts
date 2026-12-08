@@ -93,12 +93,16 @@ export const SHEET_DISMISS_DISTANCE = 80;
 /** Zoom when the map opens on the user's position (a few blocks around them). */
 export const MAP_USER_ZOOM = 15;
 
-/** Kota Bandung service area. */
+/**
+ * Metro Jabar Trans service area: every stop (Bandung Raya, out to Baleendah, Jatinangor and Majalaya)
+ * plus about 1 km. Must match BANDUNG_BOUNDS in pocketbase/pb_hooks/report_rules.js, which accepts reports
+ * from this area only.
+ */
 export const BANDUNG_BOUNDS = {
-  minLat: -6.97,
-  maxLat: -6.84,
-  minLng: 107.54,
-  maxLng: 107.72,
+  minLat: -7.06,
+  maxLat: -6.83,
+  minLng: 107.45,
+  maxLng: 107.79,
 } as const;
 
 export const BANDUNG_CENTER = {

@@ -1,4 +1,4 @@
-import { classifyApiError, serverMessage } from '../errors';
+import { classifyApiError, reportRejectReason, signUpProblems } from '../errors';
 
 const http = (status?: number, data?: unknown) => ({ isAxiosError: true, response: status ? { status, data } : undefined });
 
@@ -19,10 +19,38 @@ describe('classifyApiError', () => {
   });
 });
 
-describe('serverMessage', () => {
-  it('prefers field messages, then the top message', () => {
-    expect(serverMessage(http(400, { message: 'Gagal', data: { note: { message: 'Terlalu panjang' } } }))).toBe('Terlalu panjang');
-    expect(serverMessage(http(400, { message: 'FULL wajib vehicle' }))).toBe('FULL wajib vehicle');
-    expect(serverMessage(http(400, 'html'))).toBeNull();
+describe('reportRejectReason', () => {
+  const rejected = (code: string) => http(400, { message: 'Teks server', data: { reason: { code, message: 'Teks server' } } });
+  it('maps the server reason codes to texts the app words in the user language', () => {
+    expect(reportRejectReason(rejected('too_far_bus'))).toBe('tooFarBus');
+    expect(reportRejectReason(rejected('too_far_stop'))).toBe('tooFarStop');
+    expect(reportRejectReason(rejected('outside_area'))).toBe('outside');
+    expect(reportRejectReason(rejected('gps_incomplete'))).toBe('gps');
+    expect(reportRejectReason(rejected('photo_too_large'))).toBe('photoTooLarge');
+  });
+  it('falls back to a general reason for unknown codes and servers without codes', () => {
+    expect(reportRejectReason(rejected('something_new'))).toBe('other');
+    expect(reportRejectReason(http(400, { message: 'Lokasimu lebih dari 500 m dari posisi bus terakhir.' }))).toBe('other');
+    expect(reportRejectReason(http(400, 'html'))).toBe('other');
+  });
+});
+
+describe('signUpProblems', () => {
+  const failed = (data: Record<string, { code: string }>) => http(400, { message: 'Failed to create record.', data });
+  it('reads PocketBase field codes, not its English messages', () => {
+    expect(
+      signUpProblems(
+        failed({
+          email: { code: 'validation_not_unique' },
+          password: { code: 'validation_min_text_constraint' },
+          passwordConfirm: { code: 'validation_values_mismatch' },
+        })
+      )
+    ).toEqual({ email: 'emailTaken', password: 'passwordShort', passwordConfirm: 'passwordMismatch' });
+    expect(signUpProblems(failed({ email: { code: 'validation_is_email' } }))).toEqual({ email: 'email' });
+  });
+  it('marks unknown codes as invalid and ignores fields the form does not have', () => {
+    expect(signUpProblems(failed({ name: { code: 'validation_something' }, avatar: { code: 'x' } }))).toEqual({ name: 'invalid' });
+    expect(signUpProblems(http(400, { message: 'x' }))).toEqual({});
   });
 });

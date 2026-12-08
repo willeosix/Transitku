@@ -60,3 +60,8 @@ Newest first. Each entry: date, decision, reason, follow-up. Decisions about the
   - GET photo without key: 401; POST to the file URL: 403; another collection's file URL: 404;
   - `GET /crowd-reports` and `GET /vehicles`: 200;
   - unit tests: `node --test pocketbase/tests/report_rules.test.js` (15 pass).
+
+## 2026-12-08: Stable codes for rejected crowd reports
+
+- **Context:** a rejected report only carried an Indonesian `message`. The app supports Indonesian and English and should not show server text in the other language.
+- **Decision:** `validateReport` and `photoRejection` in `pocketbase/pb_hooks/report_rules.js` return `{ code, message }`. The hook answers `400` with the same `message` and `data.reason = { code, message }`. `reason` is a PocketBase `ValidationError`, because PocketBase replaces plain objects in `data` with `validation_invalid_value`. The codes are listed in `docs/openapi.yaml`. Clients that read only `message` see no change.
