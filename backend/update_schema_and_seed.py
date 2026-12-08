@@ -89,6 +89,7 @@ TRUST_IN_BANDUNG = 90
 TRUST_OUTSIDE_BANDUNG = 55
 TRUST_NO_GPS = 75
 TRUST_MOCKED = 30
+TRUST_FULL_FAR = 50
 
 # Older versions of this script filled reports without GPS with the Bandung centre point.
 FAKE_REPORT_POINT = (-6.9147, 107.6098)
@@ -122,6 +123,10 @@ def fix_existing_reports(token):
                 patch["latitude"] = 0
                 patch["longitude"] = 0
             score = report_trust_score(lat, lon, bool(rep.get("location_mocked")))
+            # The server lowers a FULL report sent far from the bus. That distance is not stored,
+            # so this script keeps the lowered score instead of raising it again.
+            if rep.get("trust_score") == TRUST_FULL_FAR and rep.get("report_type") == "FULL":
+                score = TRUST_FULL_FAR
             if rep.get("trust_score") != score:
                 patch["trust_score"] = score
             # Nobody reviews reports, so none is verified.

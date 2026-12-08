@@ -40,7 +40,15 @@ onRecordCreateRequest((e) => {
     throw new BadRequestError(error);
   }
 
-  record.set("trust_score", rules.trustScore(report.latitude, report.longitude, record.getBool("location_mocked")));
+  // validateReport has already checked that a FULL report has a bus with a known position.
+  const busDistanceM =
+    report.report_type === "FULL"
+      ? rules.distanceM(report.latitude, report.longitude, refs.vehicle.latitude, refs.vehicle.longitude)
+      : undefined;
+  record.set(
+    "trust_score",
+    rules.trustScore(report.latitude, report.longitude, record.getBool("location_mocked"), busDistanceM)
+  );
   // Nobody reviews reports yet, so none is marked as verified.
   record.set("is_verified", false);
 

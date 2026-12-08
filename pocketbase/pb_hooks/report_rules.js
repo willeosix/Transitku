@@ -9,13 +9,18 @@ const BANDUNG_BOUNDS = { minLat: -7.06, maxLat: -6.83, minLng: 107.45, maxLng: 1
 const TRUST_IN_BANDUNG = 90;
 // The phone said its location is mocked (fake GPS app), so the position cannot be trusted.
 const TRUST_MOCKED = 30;
+// FULL report from farther than FULL_TRUSTED_DISTANCE_M: kept and listed, but the app only lets
+// reports scoring 60 or more (REPORT_MIN_TRUST in mobile/src/config/constants.ts) change live status.
+const TRUST_FULL_FAR = 50;
 // Only reachable by reports created before GPS was required (backend/update_schema_and_seed.py).
 const TRUST_OUTSIDE_BANDUNG = 55;
 const TRUST_NO_GPS = 75;
 
 // How far the reporter may be from what they report on.
-const QUEUE_MAX_DISTANCE_M = 300;
+// Same values as REPORT_QUEUE_MAX_M, REPORT_BUS_MAX_M and REPORT_BUS_TRUSTED_M in the app.
+const QUEUE_MAX_DISTANCE_M = 150;
 const FULL_MAX_DISTANCE_M = 500;
+const FULL_TRUSTED_DISTANCE_M = 300;
 
 const EARTH_RADIUS_M = 6371000;
 
@@ -62,9 +67,13 @@ function distanceM(lat1, lon1, lat2, lon2) {
   return 2 * EARTH_RADIUS_M * Math.asin(Math.sqrt(a));
 }
 
-function trustScore(latitude, longitude, locationMocked) {
+// busDistanceM: distance from the reporter to the bus, for FULL reports only (otherwise omitted).
+function trustScore(latitude, longitude, locationMocked, busDistanceM) {
   if (locationMocked) {
     return TRUST_MOCKED;
+  }
+  if (typeof busDistanceM === "number" && busDistanceM > FULL_TRUSTED_DISTANCE_M) {
+    return TRUST_FULL_FAR;
   }
   if (!hasGps(latitude, longitude)) {
     return TRUST_NO_GPS;
@@ -151,8 +160,10 @@ module.exports = {
   TRUST_OUTSIDE_BANDUNG,
   TRUST_NO_GPS,
   TRUST_MOCKED,
+  TRUST_FULL_FAR,
   QUEUE_MAX_DISTANCE_M,
   FULL_MAX_DISTANCE_M,
+  FULL_TRUSTED_DISTANCE_M,
   MAX_NOTE_LENGTH,
   MAX_NAME_LENGTH,
   hasGps,

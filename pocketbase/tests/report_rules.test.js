@@ -7,6 +7,8 @@ const rules = require("../pb_hooks/report_rules.js");
 const HERE = { latitude: -6.9218, longitude: 107.6071 };
 const NEAR = { latitude: -6.9228, longitude: 107.6071 };
 const FAR = { latitude: -6.9318, longitude: 107.6071 }; // about 1.1 km
+// Points due south of HERE, `m` metres away (1 degree of latitude is about 111.2 km).
+const south = (m) => ({ latitude: HERE.latitude - m / 111195, longitude: HERE.longitude });
 const valid = { report_type: "FULL", vehicle: "bus1", stop: "", ...HERE, note: "", reporter_name: "Raka" };
 const refsNear = { stop: NEAR, vehicle: NEAR };
 
@@ -67,7 +69,25 @@ test("FULL with a bus position of 0,0 is rejected", () => {
 });
 
 test("FULL more than 500 m from the bus is rejected", () => {
-  assert.match(rules.validateReport(valid, { vehicle: FAR }), /500 m dari posisi bus/);
+  assert.match(rules.validateReport(valid, { vehicle: south(600) }), /500 m dari posisi bus/);
+});
+
+test("FULL 400 m from the bus passes", () => {
+  assert.equal(rules.validateReport(valid, { vehicle: south(400) }), null);
+});
+
+test("FULL up to 300 m from the bus keeps the full score", () => {
+  assert.equal(rules.trustScore(HERE.latitude, HERE.longitude, false, 250), rules.TRUST_IN_BANDUNG);
+  assert.equal(rules.trustScore(HERE.latitude, HERE.longitude, false, 300), rules.TRUST_IN_BANDUNG);
+});
+
+test("FULL 300 to 500 m from the bus scores below the app's live threshold of 60", () => {
+  assert.equal(rules.trustScore(HERE.latitude, HERE.longitude, false, 400), rules.TRUST_FULL_FAR);
+  assert.ok(rules.TRUST_FULL_FAR < 60);
+});
+
+test("mocked location wins over the distance score", () => {
+  assert.equal(rules.trustScore(HERE.latitude, HERE.longitude, true, 400), rules.TRUST_MOCKED);
 });
 
 test("QUEUE near its stop passes", () => {
@@ -82,8 +102,12 @@ test("QUEUE with a stop that does not exist is rejected", () => {
   assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "x" }, { stop: null }), /Halte pada laporan tidak ditemukan/);
 });
 
-test("QUEUE more than 300 m from the stop is rejected", () => {
-  assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "halte1" }, { stop: FAR }), /300 m dari halte/);
+test("QUEUE 140 m from the stop passes", () => {
+  assert.equal(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "halte1" }, { stop: south(140) }), null);
+});
+
+test("QUEUE more than 150 m from the stop is rejected", () => {
+  assert.match(rules.validateReport({ ...valid, report_type: "QUEUE", stop: "halte1" }, { stop: south(160) }), /150 m dari halte/);
 });
 
 test("TRAFFIC needs only GPS", () => {

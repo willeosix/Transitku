@@ -2,12 +2,19 @@
 
 Newest first. Each entry: date, decision, reason, follow-up. Decisions about the mobile app are in `mobile/docs/decisions.md`.
 
+## 2026-12-08: Tighter QUEUE distance, lower trust for distant FULL reports
+
+- **Decision:** a QUEUE report must come from within 150 m of its stop (was 300 m). A FULL report is still rejected beyond 500 m from the bus, but from more than 300 m up to 500 m it is accepted with `trust_score` 50 (`TRUST_FULL_FAR`). Within 300 m it scores 90. A mocked location scores 30 at any distance.
+- **Reason:** matches the app (`mobile/src/config/constants.ts`: `REPORT_QUEUE_MAX_M` 150, `REPORT_BUS_MAX_M` 500, `REPORT_BUS_TRUSTED_M` 300, `REPORT_MIN_TRUST` 60). The app lists every report, but only reports scoring 60 or more change the live status of a bus. The 500 m limit stays wide because the bus position lags and a rider may report after the bus pulled away.
+- **Rescoring:** `backend/update_schema_and_seed.py` rescores older reports but does not know the distance to the bus, so it keeps a FULL report's score of 50 instead of raising it to 90.
+- **Tested (local docker compose, 2026-12-08, not on the STB):** QUEUE 140 m 200 (score 90), 160 m 400; FULL 250 m 200 (score 90), 400 m 200 (score 50), 600 m 400, 400 m with `location_mocked` 200 (score 30); running `update_schema_and_seed.py` afterwards kept the score 50. Unit tests: 41 Node tests pass.
+
 ## 2026-12-08: Crowd reports need GPS near what they report on
 
 - **Context:** a report could be sent from anywhere, or without GPS, about any bus or stop. The location is the only check the server can make.
 - **Decision:** rules in `pocketbase/pb_hooks/report_rules.js`, enforced by `crowd_reports.pb.js` (400 with a message in Bahasa Indonesia):
   - every report needs `latitude` and `longitude` inside the service area;
-  - `QUEUE` needs `stop`, and the reporter within 300 m of it;
+  - `QUEUE` needs `stop`, and the reporter within 300 m of it (150 m since the entry above);
   - `FULL` needs `vehicle`, and the reporter within 500 m of its latest synced position;
   - `TRAFFIC` needs GPS only;
   - new optional field `location_mocked`: when the app says the phone reports a mock location, `trust_score` is 30 (`TRUST_MOCKED`) instead of 90.

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TransitKu API (Kelompok Aglio)
-  version: 1.3.0
+  version: 1.4.0
   description: |
     API posisi bus Metro Jabar Trans (MJT) di Kota Bandung secara real-time: koridor, halte dua arah,
     posisi dan kepadatan bus, halte berikutnya dan ETA, halte terdekat, kedatangan bus per halte,
@@ -381,9 +381,11 @@ paths:
         Aturan lokasi (400 bila dilanggar):
         - Setiap laporan wajib `latitude` dan `longitude` di area layanan MJT (semua halte MJT ditambah
           sekitar 1 km: lat −7,06 sampai −6,83, lng 107,45 sampai 107,79).
-        - `QUEUE` wajib `stop`, dan lokasi pelapor maksimal 300 m dari halte itu.
+        - `QUEUE` wajib `stop`, dan lokasi pelapor maksimal 150 m dari halte itu.
         - `FULL` wajib `vehicle`, dan lokasi pelapor maksimal 500 m dari posisi terakhir bus itu
-          (posisi bus diperbarui tiap sekitar 15 detik, jadi kirim laporan segera).
+          (posisi bus diperbarui tiap sekitar 15 detik, jadi kirim laporan segera). Lebih dari 300 m
+          tetap diterima, tetapi `trust_score` jadi 50: laporan tampil di daftar, tetapi aplikasi
+          tidak memakainya untuk mengubah status live (batas aplikasi 60).
         - `TRAFFIC` cukup GPS.
         - `location_mocked: true` (HP melaporkan lokasi palsu) membuat `trust_score` jadi 30.
 
@@ -695,8 +697,8 @@ components:
       required: [report_type]
       properties:
         report_type: { type: string, enum: [FULL, QUEUE, TRAFFIC], description: "FULL = bus penuh, QUEUE = antrean halte, TRAFFIC = macet" }
-        vehicle: { type: string, description: "id bus; wajib untuk FULL, pelapor maks. 500 m dari bus" }
-        stop: { type: string, description: "id halte; wajib untuk QUEUE, pelapor maks. 300 m dari halte" }
+        vehicle: { type: string, description: "id bus; wajib untuk FULL, pelapor maks. 500 m dari bus (lebih dari 300 m: trust_score 50)" }
+        stop: { type: string, description: "id halte; wajib untuk QUEUE, pelapor maks. 150 m dari halte" }
         reported_status: { type: string, enum: [GREEN, YELLOW, RED] }
         reporter_name: { type: string, maxLength: 60 }
         note: { type: string, maxLength: 280 }
@@ -716,7 +718,7 @@ components:
         latitude: { type: number, description: "0 hanya pada laporan lama sebelum GPS diwajibkan" }
         longitude: { type: number, description: "0 hanya pada laporan lama sebelum GPS diwajibkan" }
         location_mocked: { type: boolean }
-        trust_score: { type: number, description: "Diisi server: 90, atau 30 bila location_mocked. Laporan lama: 55 di luar area, 75 tanpa GPS" }
+        trust_score: { type: number, description: "Diisi server: 90; 50 untuk FULL yang dikirim lebih dari 300 m dari bus; 30 bila location_mocked. Laporan lama: 55 di luar area, 75 tanpa GPS. Aplikasi hanya memakai skor 60 ke atas untuk status live" }
         is_verified: { type: boolean, description: "Selalu false; laporan belum diperiksa siapa pun" }
         photo:
           type: string
