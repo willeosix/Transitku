@@ -1,71 +1,36 @@
-import { Alert } from 'react-native';
+import * as Notifications from 'expo-notifications';
+import { reminderDelaySec } from '../logic/reminder';
 
-export interface ReminderResult {
-  scheduled: boolean;
-  message: string;
-}
+Notifications.setNotificationHandler({
+  handleNotification: async () => ({
+    shouldShowBanner: true,
+    shouldShowList: true,
+    shouldPlaySound: true,
+    shouldSetBadge: false,
+  }),
+});
 
-export async function scheduleDepartureReminder(
-  plateNumber: string,
-  corridorName: string,
-  etaMinutes: number
+export type ReminderResult = { scheduled: true; delaySec: number } | { scheduled: false };
+
+/**
+ * Asks for notification permission at the moment of need (the user tapped the reminder button)
+ * and schedules one local notification before the estimated arrival.
+ */
+export async function scheduleArrivalReminder(
+  etaMinutes: number,
+  content: { title: string; body: string }
 ): Promise<ReminderResult> {
-  const leadMinutes = Math.max(1, etaMinutes - 2);
-  const triggerSeconds = Math.max(5, Math.min(leadMinutes * 60, 600));
-
   try {
-    const Notifications = await import('expo-notifications');
-
-    Notifications.setNotificationHandler({
-      handleNotification: async () => ({
-        shouldShowAlert: true,
-        shouldShowBanner: true,
-        shouldShowList: true,
-        shouldPlaySound: true,
-        shouldSetBadge: false,
-      }),
+    let { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
+    if (status !== 'granted') return { scheduled: false };
+    const delaySec = reminderDelaySec(etaMinutes);
+    await Notifications.scheduleNotificationAsync({
+      content,
+      trigger: { type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL, seconds: delaySec },
     });
-
-    const existing = await Notifications.getPermissionsAsync();
-    let finalStatus = existing.status;
-    if (finalStatus !== 'granted') {
-      const requested = await Notifications.requestPermissionsAsync();
-      finalStatus = requested.status;
-    }
-
-    if (finalStatus === 'granted') {
-      await Notifications.scheduleNotificationAsync({
-        content: {
-          title: `Armada ${plateNumber} segera tiba`,
-          body: `${corridorName} berstatus longgar (GREEN), perkiraan tiba ${etaMinutes} menit lagi`,
-        },
-        trigger: {
-          type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
-          seconds: triggerSeconds,
-        },
-      });
-
-      return {
-        scheduled: true,
-        message: `Pengingat aktif untuk ${plateNumber} (${leadMinutes} menit sebelum tiba)`,
-      };
-    }
+    return { scheduled: true, delaySec };
   } catch {
-    setTimeout(() => {
-      Alert.alert(
-        `Armada ${plateNumber} segera tiba`,
-        `${corridorName} berstatus longgar (GREEN), perkiraan tiba ${etaMinutes} menit lagi`
-      );
-    }, Math.min(triggerSeconds, 30) * 1000);
-
-    return {
-      scheduled: true,
-      message: `Pengingat in-app aktif untuk ${plateNumber} (${leadMinutes} menit sebelum tiba)`,
-    };
+    return { scheduled: false };
   }
-
-  return {
-    scheduled: false,
-    message: 'Izin notifikasi belum aktif pada perangkat Anda',
-  };
 }
