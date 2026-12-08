@@ -678,7 +678,8 @@ components:
         latitude: { type: number }
         longitude: { type: number }
         toward: { type: string, description: Arah bus (terminal tujuan) dari operator }
-        next_stop: { type: string, description: "id halte berikutnya pada arah itu; string kosong bila tidak diketahui atau sudah di ujung rute" }
+        next_stop: { type: string, description: "id halte berikutnya pada arah itu; string kosong bila tidak diketahui, sudah di ujung rute, atau bus di luar rute" }
+        off_route: { type: boolean, description: "true bila bus lebih dari 300 m dari garis rute arahnya (ke/dari pool, memutar). next_stop dan ETA kosong, dan bus tidak muncul di arrivals." }
         eta_next_stop_min: { type: number, description: "Perkiraan menit ke `next_stop` dari jarak dan kecepatan GPS. 0 bila `next_stop` kosong." }
         capacity_max: { type: number }
         passenger_count: { type: number, description: Perkiraan model }

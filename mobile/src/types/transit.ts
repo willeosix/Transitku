@@ -66,6 +66,11 @@ export interface Vehicle {
   next_stop: string;
   /** Last write by the telemetry worker (UTC). */
   updated: string;
+  /**
+   * More than 300 m from the line of its direction (depot trip, detour); then `next_stop` is "".
+   * Missing from older servers; `markOffRoute` fills it in the app.
+   */
+  off_route?: boolean;
   expand?: {
     corridor?: Corridor;
     next_stop?: Stop;

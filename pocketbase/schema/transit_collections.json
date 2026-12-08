@@ -525,6 +525,15 @@
       },
       {
         "hidden": false,
+        "id": "bool2718951294",
+        "name": "off_route",
+        "presentable": false,
+        "required": false,
+        "system": false,
+        "type": "bool"
+      },
+      {
+        "hidden": false,
         "id": "autodate3332085495",
         "name": "updated",
         "onCreate": true,

@@ -24,7 +24,8 @@ export function mergeArrivals<V extends Vehicle>(
   for (const { stop, items } of results) {
     for (const item of items) {
       const vehicle = byId.get(item.vehicle_id);
-      if (!vehicle || !Number.isFinite(item.eta_min)) continue;
+      // An off-route bus (depot trip, detour) is not coming; an older server may still list it.
+      if (!vehicle || vehicle.off_route || !Number.isFinite(item.eta_min)) continue;
       const minutes = Math.max(0, Math.round(item.eta_min));
       const current = best.get(vehicle.id);
       if (!current || minutes < current.minutes) {

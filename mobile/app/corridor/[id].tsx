@@ -102,6 +102,7 @@ export default function CorridorDetailScreen() {
   const levelOf = useCallback((v: Vehicle) => crowdOf(v).level, [crowdOf]);
   const sorted = useMemo(() => sortByEta(vehicles.filter(inDirection)), [vehicles, inDirection]);
   const directions = useMemo(() => groupStopsByDirection(stops.filter(inDirection)), [stops, inDirection]);
+  const offRouteCount = sorted.filter((v) => v.off_route).length;
   const nearest = sorted[0];
   // "Bus padat" advice: the next bus comes about one headway later (model value, decisions.md 2026-12-06).
   const nextOk =
@@ -229,7 +230,9 @@ export default function CorridorDetailScreen() {
               <View style={styles.section}>
                 <View style={styles.sectionHead}>
                   <T variant="title" accessibilityRole="header" style={styles.flex}>{t('corridor.liveBuses')}</T>
-                  <T variant="secondary" color="text2" tabular>{t('corridor.busCount', { n: sorted.length })}</T>
+                  <T variant="secondary" color="text2" tabular>{offRouteCount > 0
+                      ? t('corridor.busCountOff', { n: sorted.length - offRouteCount, off: offRouteCount })
+                      : t('corridor.busCount', { n: sorted.length })}</T>
                 </View>
                 <LiveStatus />
                 {sorted.length === 0 ? (
@@ -251,9 +254,11 @@ export default function CorridorDetailScreen() {
                           showPlate={false}
                           title={`${v.plate_number}   ${t('corridor.towardShort', { toward: noBreakHyphens(v.toward || '') })}`}
                           detail={
-                            hasKnownEta(v) && next
-                              ? t('corridor.nextStopRow', { name: noBreakHyphens(next.name), minutes: v.eta_next_stop_min })
-                              : t('corridor.etaUnknown')
+                            v.off_route
+                              ? t('bus.offRouteRow')
+                              : hasKnownEta(v) && next
+                                ? t('corridor.nextStopRow', { name: noBreakHyphens(next.name), minutes: v.eta_next_stop_min })
+                                : t('corridor.etaUnknown')
                           }
                           minutes={null}
                           last={i === sorted.length - 1}

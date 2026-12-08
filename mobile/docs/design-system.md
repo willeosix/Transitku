@@ -117,7 +117,8 @@ Built in FigCraft as components (light and dark):
 | State | illustration 160dp, title, one-sentence explanation, one action |
 | Marker / Bus | white pill r999 with border and shadow: corridor-coloured code pill (operator + code, 12/600) + passenger icon 24. Crowding is never shown by colour alone. Selected: 2dp primary stroke |
 | Sheet / Peta | surface, top corners r16, handle 32x4, padding 8/16/16, shadow. Close button 48 (tutup icon) at the top right |
-| Kontrol peta | floating white controls with shadow: "Ramah pelajar" toggle (min 40, r8), Live status (r8), my-location button 48 round. OSM attribution stays visible at the bottom left of the map |
+| Kontrol peta | floating white controls with shadow: Live status (r8), my-location button 48 round. Map attribution (OpenFreeMap, OpenMapTiles, OpenStreetMap) stays visible at the bottom right of the map |
+| Base map | OpenFreeMap vector tiles: Positron in light mode, Dark in dark mode, trimmed in `src/config/mapStyle.ts` (no buildings, airports, shields or small-road names; main-road and district names only). Without WebGL it falls back to OSM raster tiles, inverted in dark mode |
 | App bar / Detail | surface with bottom hairline, back 48, title 20/600, favourite 48 |
 
 Icon placement on Beranda: walking icon before the stop distance, status icons in tags, passenger icon in every crowd status, headway icon before the "bus padat" advice. No decorative icons on section titles.

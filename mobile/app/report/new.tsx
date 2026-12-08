@@ -35,6 +35,7 @@ import { classifyApiError, ReportRejectReason, reportRejectReason } from '../../
 import { distanceParts, noBreakHyphens } from '../../src/logic/format';
 import { distanceKm } from '../../src/logic/geo';
 import { isListOnlyReport, reportBlock, ReportErrors, validateReport } from '../../src/logic/reports';
+import { onRoute } from '../../src/logic/route';
 import { filterStops, hasStopQuery } from '../../src/logic/search';
 import { nearestStops } from '../../src/logic/stops';
 import { pickReportPhoto, PhotoSource } from '../../src/services/photoService';
@@ -153,12 +154,12 @@ export default function NewReportScreen() {
     const minutesOf = new Map(my.arrivals.map((a) => [a.vehicle.id, a.minutes]));
     let list: Vehicle[];
     if (gps) {
-      list = [...live.vehicles].sort((a, b) => distanceKm(gps, a) - distanceKm(gps, b)).slice(0, REPORT_BUS_CHOICES);
+      list = onRoute(live.vehicles).sort((a, b) => distanceKm(gps, a) - distanceKm(gps, b)).slice(0, REPORT_BUS_CHOICES);
     } else {
       list = my.arrivals.slice(0, REPORT_BUS_CHOICES).map((a) => a.vehicle);
       if (stop) {
         const taken = new Set(list.map((v) => v.id));
-        const nearest = live.vehicles.filter((v) => !taken.has(v.id)).sort((a, b) => distanceKm(stop, a) - distanceKm(stop, b));
+        const nearest = onRoute(live.vehicles).filter((v) => !taken.has(v.id)).sort((a, b) => distanceKm(stop, a) - distanceKm(stop, b));
         list = [...list, ...nearest].slice(0, REPORT_BUS_CHOICES);
       }
     }

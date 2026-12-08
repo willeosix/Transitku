@@ -7,7 +7,7 @@ import urllib.error
 import urllib.request
 
 from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
-from transit_logic import next_stop_and_eta
+from transit_logic import decode_polyline, is_off_route, next_stop_and_eta
 
 PB_URL = TRANSIT_URL
 MJT_WEB_URL = "https://mjt.trans.my.id/pis/web"
@@ -16,7 +16,7 @@ OPEN_METEO_URL = (
     "?latitude=-6.9147&longitude=107.6098&current=temperature_2m,precipitation,weather_code"
 )
 UPDATE_INTERVAL_SEC = 15
-STOPS_REFRESH_SEC = 300  # reload stops so a re-run of sync_mjt_bandung.py is picked up
+STOPS_REFRESH_SEC = 300  # reload stops and route lines so a re-run of sync_mjt_bandung.py is picked up
 
 def pb_req(method, path, data=None, token=None):
     headers = {"Content-Type": "application/json"}
@@ -52,6 +52,17 @@ def load_stops_by_direction(token):
     for lst in grouped.values():
         lst.sort(key=lambda x: x["sequence"])
     return grouped
+
+def load_lines_by_direction(token):
+    """Route line per (corridor, toward): `polyline` heads to destination, `polyline_return` to origin."""
+    items = pb_req("GET", "/api/collections/corridors/records?perPage=200", token=token).get("items", [])
+    lines = {}
+    for c in items:
+        for toward, field in ((c.get("destination"), "polyline"), (c.get("origin"), "polyline_return")):
+            encoded = str(c.get(field) or "")
+            if toward and encoded:
+                lines[direction_key(c["id"], toward)] = decode_polyline(encoded)
+    return lines
 
 def compute_status(load_factor):
     if load_factor < 50:
@@ -112,6 +123,7 @@ def main():
     is_raining = False
 
     stops_by_direction = load_stops_by_direction(token)
+    lines_by_direction = load_lines_by_direction(token)
     last_stops_load = time.time()
 
     while True:
@@ -122,6 +134,7 @@ def main():
                 last_session_refresh = now
             if now - last_stops_load > STOPS_REFRESH_SEC:
                 stops_by_direction = load_stops_by_direction(token)
+                lines_by_direction = load_lines_by_direction(token)
                 last_stops_load = now
             if now - last_weather_check > 300:
                 is_raining = fetch_bandung_weather()
@@ -169,10 +182,16 @@ def main():
                     toward = v.get("toward") or ""
 
                 # Next stop in the bus's own direction; no stop and no ETA when the direction
-                # is unknown or the bus has passed the last stop.
-                dstops = stops_by_direction.get(direction_key(cid, toward), [])
-                idx, eta_min = next_stop_and_eta(lat, lon, dstops, gps_speed, is_raining)
-                next_stop_id = dstops[idx]["id"] if idx is not None else ""
+                # is unknown, the bus has passed the last stop, or it is off its route (to or from
+                # the depot, a detour). Without a next stop it is left out of stop arrivals.
+                key = direction_key(cid, toward)
+                off_route = is_off_route(lat, lon, lines_by_direction.get(key, []))
+                if off_route:
+                    next_stop_id, eta_min = "", None
+                else:
+                    dstops = stops_by_direction.get(key, [])
+                    idx, eta_min = next_stop_and_eta(lat, lon, dstops, gps_speed, is_raining)
+                    next_stop_id = dstops[idx]["id"] if idx is not None else ""
 
                 cap = max(1, int(v.get("capacity_max") or 40))
                 load_factor = wib_base_load(is_raining, slot)
@@ -191,6 +210,7 @@ def main():
                         "eta_next_stop_min": eta_min,
                         "next_stop": next_stop_id,
                         "toward": toward,
+                        "off_route": off_route,
                     },
                     token=token,
                 )

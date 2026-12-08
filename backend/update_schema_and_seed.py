@@ -195,6 +195,9 @@ def main():
                 "cascadeDelete": False,
                 "required": False,
             },
+            # More than 300 m from the line of its own direction (depot trip, detour). Set by
+            # telemetry_worker.py, which then leaves next_stop and the ETA empty.
+            {"name": "off_route", "type": "bool", "required": False},
             # Time of the last write by the telemetry worker, so clients can tell stale positions.
             {"name": "updated", "type": "autodate", "onCreate": True, "onUpdate": True},
         ],

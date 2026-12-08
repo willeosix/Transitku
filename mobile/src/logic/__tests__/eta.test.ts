@@ -25,6 +25,12 @@ describe('mergeArrivals', () => {
     ]);
   });
 
+  it('leaves out an off-route bus even when an older server still lists it', () => {
+    const buses = [vehicle({ id: 'depot', off_route: true }), vehicle({ id: 'soon' })];
+    const result = mergeArrivals([{ stop: line[2], items: [item('depot', 2), item('soon', 3)] }], buses);
+    expect(result.map((a) => a.vehicle.id)).toEqual(['soon']);
+  });
+
   it('keeps the soonest arrival when a bus comes to two stops of the shelter', () => {
     const buses = [vehicle({ id: 'v' })];
     const result = mergeArrivals(

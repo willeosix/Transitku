@@ -89,3 +89,21 @@ class RouteLines(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IsOffRoute(unittest.TestCase):
+    # North-bound line along longitude 107.60; 0.001 degree of longitude is about 110 m here.
+    ROUTE = [(-6.95, 107.60), (-6.92, 107.60)]
+
+    def test_bus_on_the_line_is_on_route(self):
+        self.assertFalse(tl.is_off_route(-6.935, 107.6005, self.ROUTE))
+
+    def test_bus_two_kilometres_away_is_off_route(self):
+        self.assertTrue(tl.is_off_route(-6.935, 107.618, self.ROUTE))
+
+    def test_bus_just_inside_the_limit_is_on_route(self):
+        self.assertFalse(tl.is_off_route(-6.935, 107.6025, self.ROUTE))
+
+    def test_unknown_line_never_counts_as_off_route(self):
+        self.assertFalse(tl.is_off_route(-6.935, 107.65, []))
+

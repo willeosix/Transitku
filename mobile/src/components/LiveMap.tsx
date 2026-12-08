@@ -11,6 +11,15 @@ import {
   MAP_STOP_MARKER_LIMIT,
   MAP_USER_ZOOM,
 } from '../config/constants';
+import {
+  MAP_ATTRIBUTION,
+  MAP_FALLBACK_TILES,
+  MAP_HIDDEN_LAYERS,
+  MAP_LAYER_FILTERS,
+  MAP_STYLE_URL,
+  MAPLIBRE_LEAFLET_VERSION,
+  MAPLIBRE_VERSION,
+} from '../config/mapStyle';
 import { svgData } from '../icons/svgData';
 import { directionsOf } from '../logic/direction';
 import { bearingDeg, distanceKm, LatLng } from '../logic/geo';
@@ -59,13 +68,23 @@ function escapeHtml(text: string): string {
 }
 
 function buildHtml(dark: boolean, stopIcon: string): string {
+  // The inverted raster tiles are only the fallback; the vector map has its own dark style.
   const tileFilter = dark ? 'filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9);' : '';
+  const theme = dark ? 'dark' : 'light';
+  const base = {
+    url: MAP_STYLE_URL[theme],
+    hide: MAP_HIDDEN_LAYERS[theme],
+    filters: MAP_LAYER_FILTERS[theme],
+    attribution: MAP_ATTRIBUTION,
+    fallback: MAP_FALLBACK_TILES,
+  };
   return `<!DOCTYPE html><html><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"/>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.css"/>
 <style>
 html,body,#map{margin:0;padding:0;width:100%;height:100%;background:${dark ? '#141C2E' : '#E8ECF2'};font-family:sans-serif;}
-.leaflet-tile-pane{${tileFilter}}
+.raster .leaflet-tile-pane{${tileFilter}}
 .leaflet-control-attribution{font-size:11px!important;background:${dark ? 'rgba(20,28,46,.85)' : 'rgba(255,255,255,.85)'}!important;color:${dark ? '#A3ADC2' : '#5B6478'}!important;}
 .leaflet-control-attribution a{color:inherit!important;}
 .bus{display:flex;align-items:center;gap:4px;padding:3px 6px 3px 3px;border-radius:999px;background:${dark ? '#141C2E' : '#FFFFFF'};border:1px solid ${dark ? '#26324A' : '#D9DFEA'};box-shadow:0 1px 4px rgba(0,0,0,.3);white-space:nowrap;transform:translate(-50%,-50%);position:absolute;}
@@ -81,10 +100,18 @@ html,body,#map{margin:0;padding:0;width:100%;height:100%;background:${dark ? '#1
 .me{width:14px;height:14px;border-radius:50%;background:${dark ? '#7AA2FF' : '#1D4FC4'};border:2px solid #fff;box-shadow:0 0 0 6px rgba(29,79,196,.25);transform:translate(-50%,-50%);position:absolute;}
 </style></head><body><div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/maplibre-gl@${MAPLIBRE_VERSION}/dist/maplibre-gl.js"></script>
+<script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@${MAPLIBRE_LEAFLET_VERSION}/leaflet-maplibre-gl.js"></script>
 <script>
 var map=L.map('map',{zoomControl:false,attributionControl:true}).setView([${BANDUNG_CENTER.latitude},${BANDUNG_CENTER.longitude}],12);
 map.attributionControl.setPrefix(false);
-L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);
+var BASE=${JSON.stringify(base)};
+function rasterBase(){document.body.className='raster';L.tileLayer(BASE.fallback,{maxZoom:19,attribution:'&copy; OpenStreetMap'}).addTo(map);}
+function hasWebGl(){try{var c=document.createElement('canvas');return !!(c.getContext('webgl2')||c.getContext('webgl'));}catch(e){return false;}}
+if(!hasWebGl()||typeof L.maplibreGL!=='function'){rasterBase();}
+else{fetch(BASE.url).then(function(r){if(!r.ok)throw new Error('style '+r.status);return r.json();}).then(function(st){
+ st.layers=st.layers.filter(function(l){return BASE.hide.indexOf(l.id)<0;}).map(function(l){if(BASE.filters[l.id])l.filter=BASE.filters[l.id];return l;});
+ L.maplibreGL({style:st,attributionControl:{customAttribution:BASE.attribution}}).addTo(map);}).catch(rasterBase);}
 var routes=L.layerGroup().addTo(map),stops=L.layerGroup().addTo(map),buses=L.layerGroup().addTo(map),me=L.layerGroup().addTo(map);
 var fitted=false,atUser=false,lastFit='',stopData=[],stopSel=null;
 var STOP_ICON=${JSON.stringify(stopIcon)};
@@ -120,7 +147,7 @@ post({kind:'ready'});
 </script></body></html>`;
 }
 
-/** OSM map with corridor lines, stops and bus markers (white pill + plate + passenger icon). */
+/** OpenFreeMap base map with corridor lines, stops and bus markers (white pill + plate + passenger icon). */
 export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
   {
     corridors,
@@ -177,7 +204,10 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
           const next = v.expand?.next_stop ?? (v.next_stop ? stopById.get(v.next_stop) : undefined);
           const heading =
             next && distanceKm(v, next) * 1000 >= MAP_HEADING_MIN_M ? Math.round(bearingDeg(v, next)) : null;
-          const icon = svgData[level === 'RED' ? 'penumpang-padat' : level === 'YELLOW' ? 'penumpang-sedang' : 'penumpang-longgar'][scheme];
+          // No crowding icon for an off-route bus: the model value means nothing there.
+          const icon = v.off_route
+            ? ''
+            : svgData[level === 'RED' ? 'penumpang-padat' : level === 'YELLOW' ? 'penumpang-sedang' : 'penumpang-longgar'][scheme];
           return {
             id: v.id,
             lat: v.latitude,
@@ -188,7 +218,8 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
             fill,
             text: plateTextColor(fill),
             icon,
-            dim: Boolean(focusCorridorId && v.corridor !== focusCorridorId),
+            // Off-route buses (depot trip, detour) are drawn faded, like buses of other corridors.
+            dim: Boolean((focusCorridorId && v.corridor !== focusCorridorId) || v.off_route),
           };
         }),
     };

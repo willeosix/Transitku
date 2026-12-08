@@ -17,6 +17,7 @@ import { formatRupiah, noBreakHyphens } from '../../src/logic/format';
 import { defaultDirection, directionsOf } from '../../src/logic/direction';
 import { distanceKm } from '../../src/logic/geo';
 import { stopReport } from '../../src/logic/liveReports';
+import { onRoute } from '../../src/logic/route';
 import { filterCorridors } from '../../src/logic/search';
 import { hasKnownEta } from '../../src/logic/vehicles';
 import { scheduleArrivalReminder } from '../../src/services/notificationService';
@@ -71,7 +72,8 @@ export default function MapScreen() {
   const vehicles = useMemo(() => (focusId ? live.vehicles.filter(inFocus) : live.vehicles), [live.vehicles, focusId, inFocus]);
   const stops = useMemo(() => (focusId ? live.stops.filter(inFocus) : live.stops), [live.stops, focusId, inFocus]);
   const corridorById = useMemo(() => new Map(live.corridors.map((k) => [k.id, k])), [live.corridors]);
-  const busCount = (id: string) => live.vehicles.filter((v) => v.corridor === id).length;
+  // Live counts leave out off-route buses (depot trip, detour).
+  const busCount = (id: string) => onRoute(live.vehicles).filter((v) => v.corridor === id).length;
 
   const focused = focusId ? corridorById.get(focusId) : undefined;
   const focus = (id: string) => {
@@ -184,7 +186,7 @@ export default function MapScreen() {
           ) : focused ? (
             <FocusSheet
               corridor={focused}
-              busCount={vehicles.length}
+              busCount={onRoute(vehicles).length}
               toward={focusToward}
               onToward={(toward) => {
                 setSelection(null);
@@ -217,7 +219,7 @@ export default function MapScreen() {
                 <>
                   <View style={styles.sheetHead}>
                     <T variant="title" accessibilityRole="header">{t('map.corridors')}</T>
-                    <T variant="secondary" color="text2" tabular>{t('map.busLiveCount', { n: vehicles.length })}</T>
+                    <T variant="secondary" color="text2" tabular>{t('map.busLiveCount', { n: onRoute(vehicles).length })}</T>
                   </View>
                   <SearchField
                     value={query}
@@ -319,11 +321,21 @@ function BusSheet({
         </View>
         <IconButton icon="tutup" label={t('common.close')} onPress={onClose} />
       </View>
-      <View style={styles.chipRow}>
-        <BusCrowd vehicle={bus} kind="chip" />
-        <Tag kind="estimate" />
-      </View>
-      {known ? (
+      {bus.off_route ? null : (
+        <View style={styles.chipRow}>
+          <BusCrowd vehicle={bus} kind="chip" />
+          <Tag kind="estimate" />
+        </View>
+      )}
+      {bus.off_route ? (
+        <View style={styles.nextStop}>
+          <Icon name="koridor" size={24} />
+          <View style={{ flex: 1 }}>
+            <T variant="bodyStrong">{t('bus.offRoute')}</T>
+            <T variant="secondary" color="text2">{t('bus.offRouteBody', { code: plateLabel(corridor) })}</T>
+          </View>
+        </View>
+      ) : known ? (
         <View style={styles.nextStop}>
           <Icon name="halte" size={24} />
           <View style={{ flex: 1 }}>
