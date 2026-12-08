@@ -204,6 +204,17 @@ def main():
             {"name": "longitude", "type": "number", "required": False},
             {"name": "trust_score", "type": "number", "required": False},
             {"name": "created", "type": "autodate", "onCreate": True, "onUpdate": False},
+            # Optional photo evidence. PocketBase checks the real content type, not the file name.
+            {
+                "name": "photo",
+                "type": "file",
+                "maxSelect": 1,
+                "maxSize": 2 * 1024 * 1024,
+                "mimeTypes": ["image/jpeg", "image/png", "image/webp"],
+                "thumbs": ["400x0"],
+                "protected": False,
+                "required": False,
+            },
         ],
     )
 
