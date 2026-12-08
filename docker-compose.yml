@@ -56,6 +56,8 @@ services:
       # The whole folder, not one file: a single-file mount keeps the old file after git pull
       # replaces it, and a changed mount makes compose recreate the gateway on `up -d`.
       - ./gateway:/etc/nginx/conf.d:ro
+      # API docs page and spec, served at /api/docs/ and /api/openapi.yaml.
+      - ./docs:/usr/share/nginx/docs:ro
     depends_on:
       - transit-service
       - account-service

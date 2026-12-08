@@ -1,0 +1,680 @@
+openapi: 3.0.3
+info:
+  title: TransitKu API (Kelompok Aglio)
+  version: 1.1.0
+  description: |
+    API posisi bus Metro Jabar Trans (MJT) di Kota Bandung secara real-time: koridor, halte dua arah,
+    posisi dan kepadatan bus, halte berikutnya dan ETA, halte terdekat, kedatangan bus per halte,
+    serta laporan kepadatan dari pengguna. Dipakai aplikasi mobile TransitKu dan kelompok mitra
+    (JejakBandung, LokaCerita).
+
+    **Autentikasi.** Endpoint data butuh salah satu header:
+    - `X-API-Key: <key>` untuk aplikasi dan kelompok lain (server ke server). Key dibagikan per kelompok.
+    - `Authorization: Bearer <token>` untuk pengguna aplikasi, token dari `POST /auth/login` (berlaku 7 hari).
+
+    `POST /crowd-reports` dan `/users/{id}` hanya menerima token login.
+
+    **Daftar (list).** Endpoint daftar memakai parameter PocketBase: `filter`, `sort`, `page`, `perPage`,
+    `fields`, `expand`. Contoh: `?filter=(corridor='ID' && toward='Pasar Baru ABC')&sort=sequence&perPage=200`.
+    Respons daftar berbentuk `{ page, perPage, totalItems, totalPages, items: [...] }`.
+
+    **Batas permintaan.** 10 permintaan per detik per klien (burst 20) untuk endpoint data, 2 laporan baru
+    per menit. Melebihi batas memberi `429`.
+
+    **Kejujuran data.** Posisi bus berasal langsung dari MJT dan diperbarui tiap sekitar 15 detik.
+    Kepadatan (`load_factor`, `crowd_status`, `passenger_count`), `headway_min`, dan semua ETA adalah
+    perkiraan, bukan hitungan penumpang atau jadwal resmi. Hanya 4 bus per koridor yang disinkronkan.
+    `zone_tag` dan `student_friendly` adalah klasifikasi TransitKu, bukan data operator.
+
+    Spesifikasi mentah: `/api/openapi.yaml`.
+servers:
+  - url: https://aglio.stei.site/api/v1
+    description: Produksi (STB via Cloudflare Tunnel)
+  - url: http://localhost/api/v1
+    description: Pengembangan lokal (docker compose)
+tags:
+  - name: Status
+  - name: Akun
+  - name: Koridor
+  - name: Halte
+  - name: Bus
+  - name: Laporan
+security:
+  - ApiKeyAuth: []
+  - BearerAuth: []
+
+paths:
+  /health:
+    get:
+      tags: [Status]
+      summary: Status layanan dan umur data bus
+      security: []
+      responses:
+        '200':
+          description: >-
+            transit-service aktif. `status`: `ok` (bus diperbarui dalam 120 detik terakhir), `stale`
+            (lebih lama dari itu; posisi bus membeku), atau `no_data`.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+              example: { status: ok, service: transitku, group: Aglio, transit: ok, vehicles_updated: "2026-12-07T11:16:37.833Z", data_age_sec: 4 }
+        '503':
+          description: transit-service tidak bisa dihubungi.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+              example: { status: down, service: transitku, group: Aglio, transit: down, vehicles_updated: null, data_age_sec: null }
+
+  /auth/register:
+    post:
+      tags: [Akun]
+      summary: Daftar akun pengguna
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password, passwordConfirm]
+              properties:
+                name: { type: string, example: Budi Komuter }
+                email: { type: string, format: email, example: budi@example.com }
+                password: { type: string, minLength: 8, example: rahasia123 }
+                passwordConfirm: { type: string, example: rahasia123 }
+      responses:
+        '200':
+          description: Akun dibuat. Belum login; panggil `/auth/login` untuk mendapat token.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '400':
+          description: Validasi gagal (email sudah dipakai, password kurang dari 8 karakter, konfirmasi beda).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /auth/login:
+    post:
+      tags: [Akun]
+      summary: Login, mengembalikan token JWT (berlaku 7 hari)
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [identity, password]
+              properties:
+                identity: { type: string, description: Email, example: demo@transitku.id }
+                password: { type: string, example: transitku123 }
+      responses:
+        '200':
+          description: Login berhasil.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  token: { type: string, description: "Kirim sebagai `Authorization: Bearer <token>`" }
+                  record: { $ref: '#/components/schemas/User' }
+        '400':
+          description: Email atau password salah.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /users/{id}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string }, description: "`record.id` dari login" }
+    get:
+      tags: [Akun]
+      summary: Profil akun sendiri, termasuk koridor favorit
+      security: [{ BearerAuth: [] }]
+      responses:
+        '200':
+          description: Profil.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Bukan akun sendiri atau tidak ada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    patch:
+      tags: [Akun]
+      summary: Ubah profil sendiri (nama, koridor favorit)
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string }
+                favorite_corridors: { type: array, items: { type: string }, description: "Daftar id koridor" }
+            example: { favorite_corridors: ["23b37ly29uu4c1x"] }
+      responses:
+        '200':
+          description: Profil setelah diubah.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/User' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Bukan akun sendiri atau tidak ada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Akun]
+      summary: Hapus akun sendiri
+      security: [{ BearerAuth: [] }]
+      responses:
+        '204': { description: Akun dihapus. }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404':
+          description: Bukan akun sendiri atau tidak ada.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /corridors:
+    get:
+      tags: [Koridor]
+      summary: Daftar koridor MJT
+      description: >-
+        8 koridor MJT (`K1`–`K6`, `FD-1`, `FD-2`). Contoh: `?filter=(student_friendly=true)`,
+        `?filter=(code='FD-1')`.
+      parameters:
+        - $ref: '#/components/parameters/filter'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/perPage'
+        - $ref: '#/components/parameters/fields'
+      responses:
+        '200':
+          description: Daftar koridor.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CorridorList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /corridors/{id}:
+    get:
+      tags: [Koridor]
+      summary: Detail koridor
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/fields'
+      responses:
+        '200':
+          description: Koridor.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Corridor' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /stops:
+    get:
+      tags: [Halte]
+      summary: Daftar halte (dua arah)
+      description: >-
+        Sekitar 390 halte. Setiap halte melayani satu arah: halte di seberang jalan adalah record
+        terpisah dengan `toward` berbeda. Untuk deret halte satu arah:
+        `?filter=(corridor='ID' && toward='TERMINAL')&sort=sequence&perPage=200`.
+        Halte wisata: `?filter=(zone_tag='tourism')`.
+      parameters:
+        - $ref: '#/components/parameters/filter'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/perPage'
+        - $ref: '#/components/parameters/fields'
+        - $ref: '#/components/parameters/expandStop'
+      responses:
+        '200':
+          description: Daftar halte.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/StopList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /stops/{id}:
+    get:
+      tags: [Halte]
+      summary: Detail halte
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/fields'
+        - $ref: '#/components/parameters/expandStop'
+      responses:
+        '200':
+          description: Halte.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Stop' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /stops/nearby:
+    get:
+      tags: [Halte]
+      summary: Halte terdekat dari sebuah koordinat
+      description: >-
+        Halte dalam radius dari titik (lat, lng), urut dari yang terdekat, dengan `distance_m`
+        (garis lurus). Contoh: koordinat tempat wisata, lalu halte MJT terdekat.
+      parameters:
+        - { name: lat, in: query, required: true, schema: { type: number, example: -6.9025 } }
+        - { name: lng, in: query, required: true, schema: { type: number, example: 107.6191 } }
+        - { name: radius, in: query, schema: { type: number, default: 500, maximum: 3000 }, description: "Meter. Di atas 3000 dibatasi ke 3000." }
+        - { name: limit, in: query, schema: { type: integer, default: 5, maximum: 20 } }
+      responses:
+        '200':
+          description: Halte terdekat.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NearbyStops' }
+              example:
+                lat: -6.9025
+                lng: 107.6191
+                radius_m: 800
+                items:
+                  - { id: cbp14wd35zpnprx, name: Museum Pos Indonesia, corridor: { id: 23b37ly29uu4c1x, code: FD-1, name: "Metro Jabar Trans FD-1: Simpang Soetta Kircon – Pasar Baru ABC" }, toward: Pasar Baru ABC, sequence: 12, latitude: -6.902, longitude: 107.62, zone_tag: tourism, distance_m: 119 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /stops/{id}/arrivals:
+    get:
+      tags: [Halte]
+      summary: Bus yang akan tiba di sebuah halte, dengan perkiraan menit
+      description: >-
+        Bus pada koridor dan arah yang sama dengan halte, yang belum melewatinya, urut dari yang
+        paling cepat. `eta_min` = ETA bus ke halte berikutnya + jarak garis lurus sepanjang halte
+        sampai halte ini pada 20 km/jam, tanpa waktu berhenti. Bisa terlalu kecil di jalan berbelok
+        atau macet. Daftar kosong berarti tidak ada bus tersinkron (maks. 4 per koridor) yang
+        menuju halte ini, bukan berarti tidak ada bus.
+      parameters:
+        - $ref: '#/components/parameters/id'
+      responses:
+        '200':
+          description: Kedatangan bus.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Arrivals' }
+              example:
+                stop: { id: q4orqo57378t38t, name: Jalan Reog 1, corridor: { id: 23b37ly29uu4c1x, code: FD-1, name: "Metro Jabar Trans FD-1: Simpang Soetta Kircon – Pasar Baru ABC" }, toward: Simpang Soetta Kiaracondong 2, sequence: 37, latitude: -6.93, longitude: 107.62 }
+                items:
+                  - { vehicle_id: ks1m66k4e4he92r, plate_number: D 1982 AE, eta_min: 6, stops_away: 5, estimate: true, crowd_status: RED, load_factor: 84, vehicle_updated: "2026-12-07 11:40:12.345Z" }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /vehicles:
+    get:
+      tags: [Bus]
+      summary: Posisi bus live, kepadatan, halte berikutnya, dan ETA
+      description: >-
+        Contoh: bus satu koridor `?filter=(corridor='ID')&expand=corridor,next_stop`; bus searah
+        `?filter=(corridor='ID' && toward='TERMINAL')`. Periksa `next_stop` sebelum menampilkan
+        `eta_next_stop_min` (bernilai 0 bila `next_stop` kosong).
+      parameters:
+        - $ref: '#/components/parameters/filter'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/perPage'
+        - $ref: '#/components/parameters/fields'
+        - $ref: '#/components/parameters/expandVehicle'
+      responses:
+        '200':
+          description: Daftar bus.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VehicleList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+  /vehicles/{id}:
+    get:
+      tags: [Bus]
+      summary: Detail bus
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/fields'
+        - $ref: '#/components/parameters/expandVehicle'
+      responses:
+        '200':
+          description: Bus.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Vehicle' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /crowd-reports:
+    get:
+      tags: [Laporan]
+      summary: Daftar laporan kepadatan dari pengguna
+      description: "Contoh: `?sort=-created&expand=vehicle,stop&perPage=50`, `?filter=(report_type='FULL')`."
+      parameters:
+        - $ref: '#/components/parameters/filter'
+        - $ref: '#/components/parameters/sort'
+        - $ref: '#/components/parameters/page'
+        - $ref: '#/components/parameters/perPage'
+        - $ref: '#/components/parameters/fields'
+        - $ref: '#/components/parameters/expandReport'
+      responses:
+        '200':
+          description: Daftar laporan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CrowdReportList' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+    post:
+      tags: [Laporan]
+      summary: Kirim laporan kepadatan (wajib login)
+      description: >-
+        Token login wajib; X-API-Key saja ditolak. Maksimal 2 laporan per menit per klien.
+        `trust_score` dan `is_verified` diisi server dan nilai dari klien diabaikan.
+      security: [{ BearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CrowdReportInput' }
+            example: { report_type: FULL, vehicle: ks1m66k4e4he92r, reported_status: RED, reporter_name: Budi, note: Penuh sampai pintu, latitude: -6.9147, longitude: 107.6098 }
+      responses:
+        '200':
+          description: Laporan tersimpan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CrowdReport' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: Belum login atau token tidak valid.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GatewayError' }
+              example: { error: Unauthorized, message: Login diperlukan untuk mengirim laporan. Sertakan header Authorization Bearer token yang valid. }
+        '429':
+          description: Lebih dari 2 laporan per menit.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GatewayError' }
+              example: { error: Too Many Requests, message: Terlalu banyak laporan dalam waktu singkat. Coba lagi dalam satu menit. }
+  /crowd-reports/{id}:
+    get:
+      tags: [Laporan]
+      summary: Detail laporan
+      parameters:
+        - $ref: '#/components/parameters/id'
+        - $ref: '#/components/parameters/fields'
+        - $ref: '#/components/parameters/expandReport'
+      responses:
+        '200':
+          description: Laporan.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CrowdReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+      description: Untuk aplikasi dan kelompok lain. Key dibagikan per kelompok.
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Token dari `POST /auth/login`, berlaku 7 hari.
+
+  parameters:
+    id: { name: id, in: path, required: true, schema: { type: string } }
+    filter: { name: filter, in: query, schema: { type: string }, description: "Filter PocketBase, mis. `(code='K2')`, `(zone_tag='tourism' && toward='Pasar Baru ABC')`" }
+    sort: { name: sort, in: query, schema: { type: string }, description: "Urutan, `-` untuk menurun, mis. `sequence`, `-created`" }
+    page: { name: page, in: query, schema: { type: integer, default: 1 } }
+    perPage: { name: perPage, in: query, schema: { type: integer, default: 30, maximum: 1000 } }
+    fields: { name: fields, in: query, schema: { type: string }, description: "Hanya field tertentu, mis. `id,name,latitude,longitude`" }
+    expandStop: { name: expand, in: query, schema: { type: string, enum: [corridor] } }
+    expandVehicle: { name: expand, in: query, schema: { type: string, example: "corridor,next_stop" }, description: "`corridor`, `next_stop`, atau keduanya dipisah koma" }
+    expandReport: { name: expand, in: query, schema: { type: string, example: "vehicle,stop" }, description: "`vehicle`, `stop`, atau keduanya dipisah koma" }
+
+  responses:
+    BadRequest:
+      description: Parameter atau data tidak valid. `message` menjelaskan apa yang salah.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: Header X-API-Key atau Bearer tidak ada atau tidak valid.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+          example: { error: Unauthorized, message: Sertakan header X-API-Key atau Authorization Bearer token }
+    NotFound:
+      description: Data tidak ditemukan.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    TooManyRequests:
+      description: Lebih dari 10 permintaan per detik (burst 20). Coba lagi sebentar.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/GatewayError' }
+
+  schemas:
+    Error:
+      type: object
+      description: Error dari layanan data (PocketBase).
+      properties:
+        status: { type: integer, example: 400 }
+        message: { type: string, example: "Parameter lat dan lng wajib diisi dengan angka." }
+        data: { type: object, description: Detail per field bila ada }
+    GatewayError:
+      type: object
+      description: Error dari API Gateway (autentikasi, batas permintaan).
+      properties:
+        error: { type: string, example: Unauthorized }
+        message: { type: string }
+
+    Health:
+      type: object
+      properties:
+        status: { type: string, enum: [ok, stale, no_data, down] }
+        service: { type: string }
+        group: { type: string }
+        transit: { type: string, enum: [ok, down] }
+        vehicles_updated: { type: string, format: date-time, nullable: true }
+        data_age_sec: { type: integer, nullable: true }
+
+    User:
+      type: object
+      properties:
+        id: { type: string }
+        email: { type: string }
+        name: { type: string }
+        favorite_corridors: { type: array, items: { type: string }, nullable: true, description: Daftar id koridor }
+        verified: { type: boolean }
+        emailVisibility: { type: boolean }
+        avatar: { type: string }
+        created: { type: string }
+        updated: { type: string }
+
+    CorridorRef:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, example: FD-1 }
+        name: { type: string }
+    Corridor:
+      type: object
+      properties:
+        id: { type: string }
+        code: { type: string, example: FD-1, description: Kode koridor MJT }
+        name: { type: string, example: "Metro Jabar Trans FD-1: Simpang Soetta Kircon – Pasar Baru ABC" }
+        mode: { type: string, enum: [Bus Kota, KRL, Angkot], description: "Saat ini selalu `Bus Kota`" }
+        origin: { type: string }
+        destination: { type: string }
+        fare: { type: number, example: 4900, description: Rupiah }
+        operating_hours: { type: string, example: "04:30 - 20:00 WIB" }
+        student_friendly: { type: boolean, description: Klasifikasi TransitKu }
+        color: { type: string, example: "#22b473", description: Warna rute dari MJT }
+        polyline: { type: string, description: "Bentuk rute, encoded polyline (presisi 5, format Google)" }
+    CorridorList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Corridor' } }
+
+    Stop:
+      type: object
+      properties:
+        id: { type: string, description: Tetap sama antar sinkronisasi, aman disimpan sebagai referensi }
+        name: { type: string }
+        corridor: { type: string, description: id koridor }
+        toward: { type: string, description: Terminal tujuan arah yang dilayani halte ini }
+        sequence: { type: integer, description: Urutan di dalam arah itu }
+        latitude: { type: number }
+        longitude: { type: number }
+        zone_tag: { type: string, enum: [tourism, campus, general], description: Klasifikasi TransitKu dari nama dan lokasi }
+        nearby_landmark: { type: string }
+        facilities: { type: string }
+        expand:
+          type: object
+          properties:
+            corridor: { $ref: '#/components/schemas/Corridor' }
+    StopList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Stop' } }
+    NearbyStops:
+      type: object
+      properties:
+        lat: { type: number }
+        lng: { type: number }
+        radius_m: { type: number }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              name: { type: string }
+              corridor: { $ref: '#/components/schemas/CorridorRef' }
+              toward: { type: string }
+              sequence: { type: integer }
+              latitude: { type: number }
+              longitude: { type: number }
+              zone_tag: { type: string }
+              distance_m: { type: integer }
+    Arrivals:
+      type: object
+      properties:
+        stop:
+          type: object
+          properties:
+            id: { type: string }
+            name: { type: string }
+            corridor: { $ref: '#/components/schemas/CorridorRef' }
+            toward: { type: string }
+            sequence: { type: integer }
+            latitude: { type: number }
+            longitude: { type: number }
+        items:
+          type: array
+          items:
+            type: object
+            properties:
+              vehicle_id: { type: string }
+              plate_number: { type: string }
+              eta_min: { type: integer, description: Perkiraan menit sampai bus tiba di halte ini }
+              stops_away: { type: integer, description: Jumlah halte sebelum halte ini }
+              estimate: { type: boolean, description: Selalu true }
+              crowd_status: { type: string, enum: [GREEN, YELLOW, RED] }
+              load_factor: { type: number }
+              vehicle_updated: { type: string, description: Waktu posisi bus terakhir ditulis }
+
+    Vehicle:
+      type: object
+      properties:
+        id: { type: string, description: Tetap sama selama nomor polisi masih disinkronkan }
+        plate_number: { type: string, example: D 7570 LA }
+        corridor: { type: string, description: id koridor }
+        vehicle_type: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        toward: { type: string, description: Arah bus (terminal tujuan) dari operator }
+        next_stop: { type: string, description: "id halte berikutnya pada arah itu; string kosong bila tidak diketahui atau sudah di ujung rute" }
+        eta_next_stop_min: { type: number, description: "Perkiraan menit ke `next_stop` dari jarak dan kecepatan GPS. 0 bila `next_stop` kosong." }
+        capacity_max: { type: number }
+        passenger_count: { type: number, description: Perkiraan model }
+        load_factor: { type: number, description: "Persen keterisian, perkiraan model (jam dan cuaca)" }
+        crowd_status: { type: string, enum: [GREEN, YELLOW, RED], description: "GREEN < 50%, YELLOW 50–80%, RED > 80%; perkiraan" }
+        headway_min: { type: number, description: Perkiraan jarak waktu antar bus }
+        updated: { type: string, description: "Waktu terakhir posisi ditulis (tiap sekitar 15 detik); jauh tertinggal berarti data basi" }
+        expand:
+          type: object
+          properties:
+            corridor: { $ref: '#/components/schemas/Corridor' }
+            next_stop: { $ref: '#/components/schemas/Stop' }
+    VehicleList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/Vehicle' } }
+
+    CrowdReportInput:
+      type: object
+      required: [report_type]
+      properties:
+        report_type: { type: string, enum: [FULL, QUEUE, TRAFFIC], description: "FULL = bus penuh, QUEUE = antrean halte, TRAFFIC = macet" }
+        vehicle: { type: string, description: "id bus; wajib untuk FULL" }
+        stop: { type: string, description: id halte }
+        reported_status: { type: string, enum: [GREEN, YELLOW, RED] }
+        reporter_name: { type: string, maxLength: 60 }
+        note: { type: string, maxLength: 280 }
+        latitude: { type: number, description: Dikirim bersama longitude }
+        longitude: { type: number, description: Dikirim bersama latitude }
+    CrowdReport:
+      type: object
+      properties:
+        id: { type: string }
+        report_type: { type: string, enum: [FULL, QUEUE, TRAFFIC] }
+        vehicle: { type: string }
+        stop: { type: string }
+        reported_status: { type: string, enum: [GREEN, YELLOW, RED] }
+        reporter_name: { type: string }
+        note: { type: string }
+        latitude: { type: number, description: "0 bila tanpa GPS" }
+        longitude: { type: number, description: "0 bila tanpa GPS" }
+        trust_score: { type: number, description: "Diisi server dari GPS: di Bandung 90, di luar 55, tanpa GPS 75" }
+        is_verified: { type: boolean, description: "Selalu false; laporan belum diperiksa siapa pun" }
+        created: { type: string }
+        expand:
+          type: object
+          properties:
+            vehicle: { $ref: '#/components/schemas/Vehicle' }
+            stop: { $ref: '#/components/schemas/Stop' }
+    CrowdReportList:
+      allOf:
+        - $ref: '#/components/schemas/ListMeta'
+        - type: object
+          properties:
+            items: { type: array, items: { $ref: '#/components/schemas/CrowdReport' } }
+
+    ListMeta:
+      type: object
+      properties:
+        page: { type: integer }
+        perPage: { type: integer }
+        totalItems: { type: integer }
+        totalPages: { type: integer }

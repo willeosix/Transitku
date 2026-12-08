@@ -52,6 +52,8 @@ TransitKu menerapkan pola arsitektur **Microservice dengan Database-per-Service*
 
 Base URL Publik: **`https://aglio.stei.site/api/v1`** (Indeks Gateway: **`https://aglio.stei.site/api/`**)
 
+Dokumentasi interaktif (Swagger UI): **`https://aglio.stei.site/api/docs/`**. Spesifikasi OpenAPI mentah: **`https://aglio.stei.site/api/openapi.yaml`** (sumbernya `docs/openapi.yaml`).
+
 | Method | Endpoint | Autentikasi | Deskripsi |
 | :--- | :--- | :--- | :--- |
 | `GET` | `/health` | Publik | Status gateway dan transit-service, serta umur data bus live (`ok` / `stale` / `down`) |
@@ -106,7 +108,7 @@ curl -X GET "https://aglio.stei.site/api/v1/corridors?filter=(student_friendly=t
 
 ```text
 docker-compose.yml     Semua service (PocketBase, gateway, worker, tunnel)
-openapi.yaml           Spesifikasi API publik
+docs/                  Spesifikasi API publik (openapi.yaml) dan halaman Swagger UI
 .env.example           Contoh variabel lingkungan (.env tidak di-commit)
 gateway/nginx.conf     API Gateway: rute /api/v1, API key, login, rate limit
 pocketbase/            Image PocketBase, hook laporan (pb_hooks/), tesnya (tests/), skema (schema/)

@@ -34,7 +34,7 @@ One place that joins live Metro Jabar Trans vehicle positions with a three-level
   - Sample crowd reports: the backend no longer creates any. Two old samples may remain on the live server ("Raka Komuter", "Nadia Mahasiswa"); the setup script marks them unverified and prefixes their note with "(Contoh)". There is no separate data flag for samples.
 - Course requirements (II3140 PWAM): at least 4 screens with stack + tab navigation, login, form with validation, loading / error / empty states, partner API outages must not crash the app, Jest tests, release APK via EAS with branded icon and splash, https API.
 - Languages: Bahasa Indonesia (default) and English. Themes: light and dark.
-- Stack: Expo SDK 58, React Native 0.88, Expo Router, TypeScript. Backend owned by Christian; Nicholas may change it by agreement (since 2026-12-07). API changes are recorded in `openapi.yaml` and `mobile/docs/decisions.md`.
+- Stack: Expo SDK 58, React Native 0.88, Expo Router, TypeScript. Backend owned by Christian; Nicholas may change it by agreement (since 2026-12-07). API changes are recorded in `docs/openapi.yaml` and `mobile/docs/decisions.md`.
 - Undecided: partner content and its placement (waiting for partner API docs).
 
 ## Brand Commitments
