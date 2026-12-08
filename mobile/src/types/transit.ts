@@ -23,7 +23,10 @@ export interface Corridor {
   operating_hours: string;
   student_friendly: boolean;
   color?: string;
+  /** Route line towards `destination` (encoded polyline). */
   polyline?: string;
+  /** Route line back towards `origin`; empty until the backend syncs it. */
+  polyline_return?: string;
 }
 
 export interface Stop {
@@ -80,6 +83,10 @@ export interface CrowdReport {
   latitude?: number;
   longitude?: number;
   note: string;
+  /** File name of the optional photo, "" when there is none. */
+  photo?: string;
+  /** Set by the server from the GPS checks (0 to 100). */
+  trust_score?: number;
   created: string;
   expand?: {
     vehicle?: Vehicle;
@@ -96,6 +103,8 @@ export interface CreateCrowdReportPayload {
   latitude?: number;
   longitude?: number;
   note: string;
+  /** Android reported the position as coming from a mock location app. */
+  location_mocked?: boolean;
 }
 
 /** One bus coming to a stop, from `GET /stops/{id}/arrivals`. */

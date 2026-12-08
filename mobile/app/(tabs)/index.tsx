@@ -17,12 +17,12 @@ import { distanceParts, noBreakHyphens } from '../../src/logic/format';
 import { isWithinHours, parseOperatingHours } from '../../src/logic/hours';
 import { operatorOf } from '../../src/logic/plate';
 import { nearestStops } from '../../src/logic/stops';
-import { crowdLevel } from '../../src/logic/vehicles';
+import { stopReport } from '../../src/logic/liveReports';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { radius, spacing } from '../../src/theme/tokens';
 import { Corridor, Stop } from '../../src/types/transit';
 import { Button } from '../../src/ui/Button';
-import { CrowdChip } from '../../src/ui/CrowdChip';
+import { BusCrowd, ReportedNote, useBusCrowd } from '../../src/ui/BusCrowd';
 import { HealthBanner, LiveStatus } from '../../src/ui/LiveStatus';
 import { PlateChip } from '../../src/ui/Plate';
 import { Sheet } from '../../src/ui/Sheet';
@@ -373,10 +373,14 @@ function Arrivals({
 }) {
   const { c } = useTheme();
   const { t } = useI18n();
+  const { freshReports } = useLiveData();
+  const { shelter } = useMyShelter();
+  const crowdOf = useBusCrowd();
+  const levelOf = (v: Arrival['vehicle']) => crowdOf(v).level;
   const [first, ...rest] = arrivals;
-  const advice = nextLessCrowded(arrivals);
+  const advice = nextLessCrowded(arrivals, levelOf);
   const corridor = corridorById.get(first.vehicle.corridor);
-  const level = crowdLevel(first.vehicle);
+  const queue = stopReport(freshReports, new Set(shelter.map((s) => s.id)));
   const later = rest.slice(0, NEXT_BUSES_COUNT);
   const destination = (first.vehicle.toward || corridor?.destination || '').toUpperCase();
 
@@ -405,7 +409,7 @@ function Arrivals({
               <T variant="body" color="text2">{t('common.minLater')}</T>
             </View>
             <View style={styles.heroTags}>
-              <CrowdChip status={level} percent={first.vehicle.load_factor} kind="chip" />
+              <BusCrowd vehicle={first.vehicle} kind="chip" />
               <Tag kind="estimate" />
             </View>
           </View>
@@ -415,10 +419,16 @@ function Arrivals({
             <View style={styles.adviceText}>
               <Icon name="headway" size={24} />
               <T variant="body" style={{ color: c.onPrimarySoft, flex: 1 }}>
-                {t('home.advice', { gap: advice.gapMin, level: t(`crowd.${crowdLevel(advice.next.vehicle)}`) })}
+                {t('home.advice', { gap: advice.gapMin, level: t(`crowd.${levelOf(advice.next.vehicle)}`) })}
               </T>
             </View>
             <Button label={t('home.adviceAction')} onPress={() => onOpenCorridor(advice.next.vehicle.corridor)} fill />
+          </View>
+        ) : null}
+        {queue ? (
+          <View style={[styles.queue, { borderTopColor: c.border }]}>
+            <T variant="body">{t(`reported.queue.${queue.level}`)}</T>
+            <ReportedNote summary={queue} />
           </View>
         ) : null}
       </View>
@@ -558,6 +568,7 @@ const styles = StyleSheet.create({
   heroEta: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
   heroTags: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.sm },
   advice: { padding: spacing.lg, gap: spacing.md },
+  queue: { padding: spacing.lg, gap: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth },
   adviceText: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
   section: { gap: spacing.sm },
   sectionHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },

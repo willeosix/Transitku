@@ -5,6 +5,7 @@ export type ApiErrorKind =
   | 'rate_limited'
   | 'validation'
   | 'not_found'
+  | 'too_large'
   | 'unknown';
 
 interface ErrorLike {
@@ -25,6 +26,7 @@ export function classifyApiError(error: unknown): ApiErrorKind {
   if (status === 401 || status === 403) return 'unauthorized';
   if (status === 429) return 'rate_limited';
   if (status === 404) return 'not_found';
+  if (status === 413) return 'too_large';
   if (status === 400 || status === 422) return 'validation';
   if (status >= 500) return 'server';
   return 'unknown';
