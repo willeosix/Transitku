@@ -6,18 +6,22 @@ import { BusRow, DividerRow, RouteText, useHoursText } from '../../src/component
 import { LIVE_REFRESH_MS } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLiveData } from '../../src/context/LiveDataContext';
+import { useMyShelter } from '../../src/hooks/useMyShelter';
 import { useI18n } from '../../src/i18n';
 import { Icon } from '../../src/icons/Icon';
+import { defaultDirection, directionsOf } from '../../src/logic/direction';
 import { ApiErrorKind, classifyApiError } from '../../src/logic/errors';
 import { formatRupiah, noBreakHyphens } from '../../src/logic/format';
 import { groupStopsByDirection } from '../../src/logic/stops';
-import { crowdLevel, hasKnownEta, sortByEta } from '../../src/logic/vehicles';
+import { hasKnownEta, sortByEta } from '../../src/logic/vehicles';
 import { scheduleArrivalReminder } from '../../src/services/notificationService';
 import { getCorridorById, getStopsByCorridor, getVehicles } from '../../src/services/transitService';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { radius, spacing } from '../../src/theme/tokens';
 import { Corridor, Stop, Vehicle } from '../../src/types/transit';
 import { AppBar } from '../../src/ui/AppBar';
+import { DirectionPicker } from '../../src/ui/DirectionPicker';
+import { useBusCrowd } from '../../src/ui/BusCrowd';
 import { Button } from '../../src/ui/Button';
 import { IconButton } from '../../src/ui/IconButton';
 import { LiveStatus } from '../../src/ui/LiveStatus';
@@ -30,7 +34,7 @@ import { T } from '../../src/ui/T';
 type LoadState = 'loading' | 'ready' | 'error';
 
 export default function CorridorDetailScreen() {
-  const params = useLocalSearchParams<{ id?: string }>();
+  const params = useLocalSearchParams<{ id?: string; toward?: string }>();
   const id = typeof params.id === 'string' ? params.id : '';
   const router = useRouter();
   const { c } = useTheme();
@@ -48,6 +52,13 @@ export default function CorridorDetailScreen() {
   const [notFound, setNotFound] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [snack, setSnack] = useState<string | null>(null);
+  const my = useMyShelter();
+  // The direction chosen on the Peta comes along; else the user's own direction or towards the destination.
+  const [chosenToward, setChosenToward] = useState<string | null>(params.toward ?? null);
+  const toward = chosenToward ?? (corridor ? defaultDirection(corridor, my.shelter) : '');
+  const directionOptions = corridor ? directionsOf(corridor).map((d) => d.toward) : [];
+  const knownToward = directionOptions.includes(toward);
+  const inDirection = useCallback((item: { toward: string }) => !knownToward || item.toward === toward, [knownToward, toward]);
   const hideSnack = useCallback(() => setSnack(null), []);
   const loaded = useRef<{ corridor: Corridor | null; stops: Stop[] }>({ corridor, stops: [] });
 
@@ -87,13 +98,15 @@ export default function CorridorDetailScreen() {
     return () => clearInterval(timer);
   }, [load]);
 
-  const sorted = useMemo(() => sortByEta(vehicles), [vehicles]);
-  const directions = useMemo(() => groupStopsByDirection(stops), [stops]);
+  const crowdOf = useBusCrowd();
+  const levelOf = useCallback((v: Vehicle) => crowdOf(v).level, [crowdOf]);
+  const sorted = useMemo(() => sortByEta(vehicles.filter(inDirection)), [vehicles, inDirection]);
+  const directions = useMemo(() => groupStopsByDirection(stops.filter(inDirection)), [stops, inDirection]);
   const nearest = sorted[0];
   // "Bus padat" advice: the next bus comes about one headway later (model value, decisions.md 2026-12-06).
   const nextOk =
-    nearest && hasKnownEta(nearest) && crowdLevel(nearest) === 'RED' && nearest.headway_min > 0
-      ? sorted.slice(1).find((v) => hasKnownEta(v) && v.toward === nearest.toward && crowdLevel(v) !== 'RED')
+    nearest && hasKnownEta(nearest) && levelOf(nearest) === 'RED' && nearest.headway_min > 0
+      ? sorted.slice(1).find((v) => hasKnownEta(v) && v.toward === nearest.toward && levelOf(v) !== 'RED')
       : undefined;
   const favorite = favoriteCorridors.includes(id);
   const plate = plateLabel(corridor);
@@ -166,6 +179,8 @@ export default function CorridorDetailScreen() {
             </View>
           )}
 
+          <DirectionPicker options={directionOptions} value={toward} onChange={setChosenToward} />
+
           {state === 'loading' ? (
             <Skeleton height={200} radius={radius.lg} />
           ) : offline ? (
@@ -175,9 +190,13 @@ export default function CorridorDetailScreen() {
               style={[styles.mapBox, { borderColor: c.border }]}
               label={t('map.a11y')}
               corridors={corridor ? [corridor] : []}
-              stops={stops}
-              vehicles={state === 'ready' ? vehicles : []}
+              stops={stops.filter(inDirection)}
+              vehicles={state === 'ready' ? sorted : []}
               focusCorridorId={id}
+              focusToward={knownToward ? toward : undefined}
+              fitKey={toward || undefined}
+              busLabel="plate"
+              levelOf={levelOf}
             />
           )}
 
@@ -198,9 +217,8 @@ export default function CorridorDetailScreen() {
                     <Icon name="headway" size={24} />
                     <T variant="body" style={{ color: c.onPrimarySoft, flex: 1 }}>
                       {t('corridor.advice', {
-                        percent: Math.round(nearest.load_factor),
                         gap: nearest.headway_min,
-                        level: t(`crowd.${crowdLevel(nextOk)}`),
+                        level: t(`crowd.${levelOf(nextOk)}`),
                       })}
                     </T>
                   </View>

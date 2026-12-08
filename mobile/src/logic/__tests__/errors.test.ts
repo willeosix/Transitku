@@ -9,6 +9,7 @@ describe('classifyApiError', () => {
     expect(classifyApiError(http(400))).toBe('validation');
     expect(classifyApiError(http(503))).toBe('server');
     expect(classifyApiError(http(404))).toBe('not_found');
+    expect(classifyApiError(http(413))).toBe('too_large');
   });
   it('treats a request without any response as offline', () => {
     expect(classifyApiError(http())).toBe('offline');

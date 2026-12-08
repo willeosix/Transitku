@@ -1,4 +1,4 @@
-import { Stop, StopArrival, Vehicle } from '../types/transit';
+import { CrowdStatus, Stop, StopArrival, Vehicle } from '../types/transit';
 
 export interface Arrival<V extends Vehicle = Vehicle> {
   vehicle: V;
@@ -35,13 +35,17 @@ export function mergeArrivals<V extends Vehicle>(
   return [...best.values()].sort((a, b) => a.minutes - b.minutes || a.stopsAway - b.stopsAway);
 }
 
-/** When the first bus is full, the first later bus that is not full, with the gap in minutes. */
+/**
+ * When the first bus is full, the first later bus that is not full, with the gap in minutes.
+ * `levelOf` lets a fresh rider report replace the model level.
+ */
 export function nextLessCrowded<V extends Vehicle>(
-  arrivals: readonly Arrival<V>[]
+  arrivals: readonly Arrival<V>[],
+  levelOf: (vehicle: V) => CrowdStatus = (vehicle) => vehicle.crowd_status
 ): { first: Arrival<V>; next: Arrival<V>; gapMin: number } | null {
   const [first, ...rest] = arrivals;
-  if (!first || first.vehicle.crowd_status !== 'RED') return null;
-  const next = rest.find((a) => a.vehicle.crowd_status !== 'RED') ?? rest[0];
+  if (!first || levelOf(first.vehicle) !== 'RED') return null;
+  const next = rest.find((a) => levelOf(a.vehicle) !== 'RED') ?? rest[0];
   if (!next) return null;
   return { first, next, gapMin: Math.max(0, next.minutes - first.minutes) };
 }

@@ -77,4 +77,12 @@ describe('nextLessCrowded', () => {
     const arrivals = mergeArrivals([{ stop: line[2], items: [item('ok', 2), item('full', 4)] }], buses);
     expect(nextLessCrowded(arrivals)).toBeNull();
   });
+
+  it('uses the given level so a rider report can mark a bus as full', () => {
+    const arrivals = mergeArrivals([{ stop: line[2], items: [item('ok', 2), item('full', 4)] }], buses);
+    const reported = nextLessCrowded(arrivals, (v) => (v.id === 'ok' ? 'RED' : 'GREEN'));
+    expect(reported?.first.vehicle.id).toBe('ok');
+    expect(reported?.next.vehicle.id).toBe('full');
+    expect(reported?.gapMin).toBe(2);
+  });
 });

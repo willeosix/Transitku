@@ -14,17 +14,47 @@ export const STOPS_PAGE_SIZE = 500;
 export const VEHICLES_PAGE_SIZE = 200;
 export const CORRIDORS_PAGE_SIZE = 50;
 export const REPORTS_PAGE_SIZE = 50;
+/** Longest side of a report photo after resizing, in pixels. */
+export const REPORT_PHOTO_MAX_PX = 1280;
+/** JPEG quality of a report photo (0 to 1). Re-encoding also drops the EXIF data, GPS included. */
+export const REPORT_PHOTO_QUALITY = 0.7;
+/** PocketBase thumbnail size for report photos in lists (defined on the `photo` field). */
+export const REPORT_PHOTO_THUMB = '400x0';
 
 /** Stops with the same name within this distance count as one shelter on Beranda. */
 export const STOP_CLUSTER_RADIUS_M = 150;
 /** How many stops the "ganti halte" sheet offers. */
 export const STOP_PICKER_COUNT = 8;
+/** Most stops listed for a typed search in the stop picker. */
+export const STOP_SEARCH_LIMIT = 20;
 /** How many buses "Setelah itu" shows below the hero. */
 export const NEXT_BUSES_COUNT = 2;
 
 /** Crowding thresholds (load factor %), as in the project brief. */
 export const CROWD_MEDIUM_FROM = 50;
 export const CROWD_HIGH_FROM = 80;
+
+/** Rider reports newer than this show on Beranda, Peta and Detail koridor (Moovit and Transit use 10 too). */
+export const REPORT_FRESH_MIN = 10;
+/**
+ * Reports below this server trust score do not change live status (outside Bandung 55,
+ * mocked location 30). Must match the scores in pocketbase/pb_hooks/report_rules.js.
+ */
+export const REPORT_MIN_TRUST = 60;
+/** A queue report must come from within this distance of the stop (server rule too). */
+export const REPORT_QUEUE_MAX_M = 150;
+/**
+ * A full-bus report must come from within this distance of the bus (server rule too). Wide on purpose:
+ * the bus position lags the feed and a rider may report after the bus has pulled away.
+ */
+export const REPORT_BUS_MAX_M = 500;
+/**
+ * Full-bus reports from farther than this get a trust score below REPORT_MIN_TRUST on the server:
+ * they are listed in Laporan but do not change live status.
+ */
+export const REPORT_BUS_TRUSTED_M = 300;
+/** A position less accurate than this (GPS accuracy radius) cannot be used for a report. */
+export const REPORT_GPS_ACCURACY_MAX_M = 100;
 
 /** Crowd report limits, the same as the server rules (decisions.md 2026-12-07). */
 export const REPORT_NOTE_MAX = 280;
@@ -47,6 +77,10 @@ export const SNACKBAR_MS = 4_000;
 /** Map. */
 export const MAP_STOP_MARKER_LIMIT = 500;
 export const MAP_FIT_MAX_ZOOM = 15;
+/** From this zoom level stops are drawn as halte icons; below it as small dots. */
+export const MAP_STOP_ICON_ZOOM = 16;
+/** No heading arrow when the bus is closer than this to its next stop: the direction is not reliable. */
+export const MAP_HEADING_MIN_M = 15;
 /** Peta list sheet: open height, and the pulled-down height that keeps its title visible. */
 export const MAP_SHEET_EXPANDED = 360;
 export const MAP_SHEET_COLLAPSED = 80;

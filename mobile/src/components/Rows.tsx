@@ -3,11 +3,10 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { formatRupiah, noBreakHyphens } from '../logic/format';
 import { formatClock, parseOperatingHours } from '../logic/hours';
-import { crowdLevel } from '../logic/vehicles';
 import { useTheme } from '../theme/ThemeContext';
 import { spacing, TOUCH } from '../theme/tokens';
 import { Corridor, Vehicle } from '../types/transit';
-import { CrowdChip } from '../ui/CrowdChip';
+import { BusCrowd } from '../ui/BusCrowd';
 import { IconButton } from '../ui/IconButton';
 import { Plate, plateLabel } from '../ui/Plate';
 import { T } from '../ui/T';
@@ -78,13 +77,12 @@ interface BusRowProps {
 /** Plate, destination, crowd (icon + word + %), ETA 20 tabular. */
 export function BusRow({ vehicle, corridor, minutes, title, showPlate = true, detail, last, onPress }: BusRowProps) {
   const { t } = useI18n();
-  const level = crowdLevel(vehicle);
   return (
     <DividerRow last={last} onPress={onPress} accessibilityLabel={onPress ? `${plateLabel(corridor)} ${vehicle.plate_number}` : undefined}>
       {showPlate ? <Plate corridor={corridor} /> : null}
       <View style={styles.main}>
         <T variant="body">{noBreakHyphens(title ?? vehicle.toward ?? '')}</T>
-        <CrowdChip status={level} percent={vehicle.load_factor} />
+        <BusCrowd vehicle={vehicle} />
         {detail ? <T variant="secondary" color="text2" tabular>{detail}</T> : null}
       </View>
       {minutes !== null ? (

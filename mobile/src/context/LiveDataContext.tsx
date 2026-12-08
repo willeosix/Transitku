@@ -1,10 +1,11 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState } from 'react-native';
-import { HEALTH_REFRESH_MS, LIVE_REFRESH_MS } from '../config/constants';
+import { HEALTH_REFRESH_MS, LIVE_REFRESH_MS, REPORT_FRESH_MIN, REPORT_MIN_TRUST } from '../config/constants';
 import { dataAgeSec, latestUpdate } from '../logic/dataAge';
 import { ApiErrorKind, classifyApiError } from '../logic/errors';
-import { getCorridors, getHealth, getStops, getVehicles } from '../services/transitService';
-import { Corridor, HealthStatus, Stop, Vehicle } from '../types/transit';
+import { freshReports } from '../logic/liveReports';
+import { getCorridors, getHealth, getRecentReports, getStops, getVehicles } from '../services/transitService';
+import { Corridor, CrowdReport, HealthStatus, Stop, Vehicle } from '../types/transit';
 
 export type LoadState = 'loading' | 'ready' | 'error';
 
@@ -12,6 +13,8 @@ interface LiveData {
   corridors: Corridor[];
   stops: Stop[];
   vehicles: Vehicle[];
+  /** Rider reports of the last REPORT_FRESH_MIN minutes, newest first. Empty when they fail to load. */
+  freshReports: CrowdReport[];
   /** Static data (corridors and stops) and live buses load separately. */
   staticState: LoadState;
   liveState: LoadState;
@@ -22,6 +25,8 @@ interface LiveData {
   dataAge: number | null;
   now: Date;
   reload: () => Promise<void>;
+  /** Shows a report the user just sent without waiting for the next refresh. */
+  addReport: (report: CrowdReport) => void;
 }
 
 const LiveDataContext = createContext<LiveData | null>(null);
@@ -31,6 +36,7 @@ export function LiveDataProvider({ children }: { children: React.ReactNode }) {
   const [corridors, setCorridors] = useState<Corridor[]>([]);
   const [stops, setStops] = useState<Stop[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [reports, setReports] = useState<CrowdReport[]>([]);
   const [staticState, setStaticState] = useState<LoadState>('loading');
   const [liveState, setLiveState] = useState<LoadState>('loading');
   const [errorKind, setErrorKind] = useState<ApiErrorKind | null>(null);
@@ -57,6 +63,10 @@ export function LiveDataProvider({ children }: { children: React.ReactNode }) {
 
   const loadLive = useCallback(async () => {
     setLastAttempt(new Date());
+    // Reports are extra: a failure there keeps the model values and does not mark live data as failed.
+    getRecentReports(REPORT_FRESH_MIN)
+      .then(setReports)
+      .catch(() => undefined);
     try {
       const v = await getVehicles();
       setVehicles(v);
@@ -108,11 +118,23 @@ export function LiveDataProvider({ children }: { children: React.ReactNode }) {
     };
   }, [reload, loadLive, loadHealth]);
 
+  const addReport = useCallback((report: CrowdReport) => {
+    setReports((list) => [report, ...list.filter((r) => r.id !== report.id)]);
+  }, []);
+
+  // Recomputed once a minute (not on every clock tick) so maps and lists do not redraw for nothing.
+  const minute = Math.floor(now.getTime() / 60_000);
+  const fresh = useMemo(
+    () => freshReports(reports, new Date(minute * 60_000 + 59_999), REPORT_FRESH_MIN, REPORT_MIN_TRUST),
+    [reports, minute]
+  );
+
   const value = useMemo<LiveData>(
     () => ({
       corridors,
       stops,
       vehicles,
+      freshReports: fresh,
       staticState,
       liveState,
       errorKind,
@@ -121,8 +143,9 @@ export function LiveDataProvider({ children }: { children: React.ReactNode }) {
       dataAge: dataAgeSec(latestUpdate(vehicles), now),
       now,
       reload,
+      addReport,
     }),
-    [corridors, stops, vehicles, staticState, liveState, errorKind, lastAttempt, health, now, reload]
+    [corridors, stops, vehicles, fresh, staticState, liveState, errorKind, lastAttempt, health, now, reload, addReport]
   );
 
   return <LiveDataContext.Provider value={value}>{children}</LiveDataContext.Provider>;
