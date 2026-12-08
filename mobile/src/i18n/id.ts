@@ -140,7 +140,7 @@ export const id = {
   'map.offline.title': 'Tidak ada koneksi internet',
   'map.offline.body': 'Peta, koridor, dan bus butuh internet.',
   'map.locationDenied': 'Lokasi belum diizinkan, jadi titik posisimu tidak tampil.',
-  'map.attribution': '© OpenStreetMap',
+  'map.attribution': '© OpenFreeMap © OpenMapTiles © OpenStreetMap',
   'map.empty': 'Data koridor belum tersedia.',
   'map.searchLabel': 'Cari koridor',
   'map.searchPlaceholder': 'Cari koridor, misal K5 atau Dago',

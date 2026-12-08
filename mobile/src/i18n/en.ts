@@ -132,7 +132,7 @@ export const en: Record<StringKey, string> = {
   'map.offline.title': 'No internet connection',
   'map.offline.body': 'The map, corridors and buses need the internet.',
   'map.locationDenied': 'Location is not allowed, so your position is not shown.',
-  'map.attribution': '© OpenStreetMap',
+  'map.attribution': '© OpenFreeMap © OpenMapTiles © OpenStreetMap',
   'map.empty': 'No corridor data yet.',
   'map.searchLabel': 'Search corridors',
   'map.searchPlaceholder': 'Search corridors, e.g. K5 or Dago',
