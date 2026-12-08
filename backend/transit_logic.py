@@ -89,3 +89,52 @@ def next_stop_and_eta(lat, lon, stops, gps_speed_kmh, is_raining):
     stop = stops[idx]
     dist = haversine_km(lat, lon, stop["latitude"], stop["longitude"])
     return idx, eta_minutes(dist, effective_speed_kmh(gps_speed_kmh, is_raining))
+
+
+def decode_polyline(encoded, precision=5):
+    """Decodes a Google encoded polyline (the MJT route `points`) into [(lat, lon), ...]."""
+    points = []
+    index = lat = lon = 0
+    factor = 10 ** precision
+    while index < len(encoded):
+        deltas = []
+        for _ in range(2):
+            shift = result = 0
+            while True:
+                byte = ord(encoded[index]) - 63
+                index += 1
+                result |= (byte & 0x1F) << shift
+                shift += 5
+                if byte < 0x20:
+                    break
+            deltas.append(~(result >> 1) if result & 1 else result >> 1)
+        lat += deltas[0]
+        lon += deltas[1]
+        points.append((lat / factor, lon / factor))
+    return points
+
+
+def distance_to_line_km(lat, lon, line):
+    """Shortest distance from a point to a line given as [(lat, lon), ...]. None for an empty line."""
+    if not line:
+        return None
+    px, py = _to_xy_km(lat, lon, lat)
+    if len(line) == 1:
+        return haversine_km(lat, lon, line[0][0], line[0][1])
+    best = None
+    for (alat, alon), (blat, blon) in zip(line, line[1:]):
+        ax, ay = _to_xy_km(alat, alon, lat)
+        bx, by = _to_xy_km(blat, blon, lat)
+        _, dist = _project(px, py, ax, ay, bx, by)
+        best = dist if best is None else min(best, dist)
+    return best
+
+
+def route_points_toward(routes, toward):
+    """Encoded line of the route (one direction of a corridor) heading to `toward`, or "" if none."""
+    wanted = (toward or "").strip().lower()
+    for route in routes:
+        if str(route.get("toward") or "").strip().lower() == wanted:
+            return str(route.get("points") or "")
+    return ""
+

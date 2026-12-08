@@ -83,10 +83,13 @@ def ensure_demo_user(token):
     print(f"Created demo user {DEMO_USER['email']}")
 
 # Same rule as pocketbase/pb_hooks/report_rules.js, which scores new reports. Keep both in step.
-BANDUNG_BOUNDS = {"min_lat": -6.97, "max_lat": -6.84, "min_lon": 107.54, "max_lon": 107.72}
+# Same area as BANDUNG_BOUNDS in pocketbase/pb_hooks/report_rules.js (all MJT stops plus about 1 km).
+BANDUNG_BOUNDS = {"min_lat": -7.06, "max_lat": -6.83, "min_lon": 107.45, "max_lon": 107.79}
 TRUST_IN_BANDUNG = 90
 TRUST_OUTSIDE_BANDUNG = 55
 TRUST_NO_GPS = 75
+TRUST_MOCKED = 30
+TRUST_FULL_FAR = 50
 
 # Older versions of this script filled reports without GPS with the Bandung centre point.
 FAKE_REPORT_POINT = (-6.9147, 107.6098)
@@ -94,7 +97,9 @@ FAKE_REPORT_POINT = (-6.9147, 107.6098)
 SAMPLE_REPORTERS = {"Raka Komuter", "Nadia Mahasiswa"}
 SAMPLE_PREFIX = "(Contoh) "
 
-def report_trust_score(lat, lon):
+def report_trust_score(lat, lon, location_mocked=False):
+    if location_mocked:
+        return TRUST_MOCKED
     if not lat and not lon:
         return TRUST_NO_GPS
     inside = (BANDUNG_BOUNDS["min_lat"] <= lat <= BANDUNG_BOUNDS["max_lat"]
@@ -117,7 +122,11 @@ def fix_existing_reports(token):
                 lat, lon = 0, 0
                 patch["latitude"] = 0
                 patch["longitude"] = 0
-            score = report_trust_score(lat, lon)
+            score = report_trust_score(lat, lon, bool(rep.get("location_mocked")))
+            # The server lowers a FULL report sent far from the bus. That distance is not stored,
+            # so this script keeps the lowered score instead of raising it again.
+            if rep.get("trust_score") == TRUST_FULL_FAR and rep.get("report_type") == "FULL":
+                score = TRUST_FULL_FAR
             if rep.get("trust_score") != score:
                 patch["trust_score"] = score
             # Nobody reviews reports, so none is verified.
@@ -147,7 +156,10 @@ def main():
                 "maxSelect": 1,
                 "values": ["Bus Kota", "KRL", "Angkot"],
                 "required": False,
-            }
+            },
+            # Route line back from destination to origin (polyline is origin to destination).
+            # Encoded polyline, same format as polyline. Filled by sync_mjt_bandung.py.
+            {"name": "polyline_return", "type": "text", "required": False},
         ],
     )
 
@@ -204,6 +216,19 @@ def main():
             {"name": "longitude", "type": "number", "required": False},
             {"name": "trust_score", "type": "number", "required": False},
             {"name": "created", "type": "autodate", "onCreate": True, "onUpdate": False},
+            # Set by the app when the phone reports a mock (fake) location. Lowers trust_score.
+            {"name": "location_mocked", "type": "bool", "required": False},
+            # Optional photo evidence. PocketBase checks the real content type, not the file name.
+            {
+                "name": "photo",
+                "type": "file",
+                "maxSelect": 1,
+                "maxSize": 2 * 1024 * 1024,
+                "mimeTypes": ["image/jpeg", "image/png", "image/webp"],
+                "thumbs": ["400x0"],
+                "protected": False,
+                "required": False,
+            },
         ],
     )
 

@@ -63,5 +63,29 @@ class NextStopAndEta(unittest.TestCase):
         self.assertEqual(tl.next_stop_and_eta(-6.91, 107.60, LINE, 30, False), (None, None))
 
 
+class RouteLines(unittest.TestCase):
+    def test_decode_polyline_reads_the_google_example(self):
+        # Example from Google's encoded polyline format documentation.
+        points = tl.decode_polyline("_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+        self.assertEqual(points, [(38.5, -120.2), (40.7, -120.95), (43.252, -126.453)])
+
+    def test_point_on_the_line_has_zero_distance(self):
+        line = [(-6.95, 107.60), (-6.93, 107.60)]
+        self.assertAlmostEqual(tl.distance_to_line_km(-6.94, 107.60, line), 0.0, places=3)
+
+    def test_distance_to_line_is_measured_to_the_nearest_segment(self):
+        line = [(-6.95, 107.60), (-6.93, 107.60)]
+        # 0.001 degree of longitude east of the line is about 110 m.
+        self.assertAlmostEqual(tl.distance_to_line_km(-6.94, 107.601, line), 0.110, places=2)
+
+    def test_empty_line_has_no_distance(self):
+        self.assertIsNone(tl.distance_to_line_km(-6.94, 107.60, []))
+
+    def test_route_points_toward_picks_the_direction_by_terminal(self):
+        routes = [{"toward": "Pasar Baru ABC", "points": "AAA"}, {"toward": "Simpang Kircon", "points": "BBB"}]
+        self.assertEqual(tl.route_points_toward(routes, "simpang kircon"), "BBB")
+        self.assertEqual(tl.route_points_toward(routes, "Leuwipanjang"), "")
+
+
 if __name__ == "__main__":
     unittest.main()

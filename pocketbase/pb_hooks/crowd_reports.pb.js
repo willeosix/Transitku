@@ -14,20 +14,53 @@ onRecordCreateRequest((e) => {
   const report = {
     report_type: record.getString("report_type"),
     vehicle: record.getString("vehicle"),
+    stop: record.getString("stop"),
     latitude: record.getFloat("latitude"),
     longitude: record.getFloat("longitude"),
     note: record.getString("note"),
     reporter_name: record.getString("reporter_name"),
   };
 
-  const error = rules.validateReport(report);
+  // Positions of the stop and bus the report points at, for the distance rules.
+  function position(collection, id) {
+    if (!id) {
+      return null;
+    }
+    try {
+      const r = $app.findRecordById(collection, id);
+      return { latitude: r.getFloat("latitude"), longitude: r.getFloat("longitude") };
+    } catch (err) {
+      return null;
+    }
+  }
+  const refs = { stop: position("stops", report.stop), vehicle: position("vehicles", report.vehicle) };
+
+  const error = rules.validateReport(report, refs);
   if (error) {
     throw new BadRequestError(error);
   }
 
-  record.set("trust_score", rules.trustScore(report.latitude, report.longitude));
+  // validateReport has already checked that a FULL report has a bus with a known position.
+  const busDistanceM =
+    report.report_type === "FULL"
+      ? rules.distanceM(report.latitude, report.longitude, refs.vehicle.latitude, refs.vehicle.longitude)
+      : undefined;
+  record.set(
+    "trust_score",
+    rules.trustScore(report.latitude, report.longitude, record.getBool("location_mocked"), busDistanceM)
+  );
   // Nobody reviews reports yet, so none is marked as verified.
   record.set("is_verified", false);
 
-  return e.next();
+  // The optional photo is checked by PocketBase when the record is saved. Its error is rewritten
+  // here so the client gets the same kind of message as for the rules above.
+  try {
+    return e.next();
+  } catch (err) {
+    const photoError = err && err.value && err.value.data && err.value.data.photo;
+    if (photoError) {
+      throw new BadRequestError(rules.photoErrorMessage(photoError.code));
+    }
+    throw err;
+  }
 }, "crowd_reports");

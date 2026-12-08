@@ -6,6 +6,7 @@ import urllib.request
 
 from pb_config import ADMIN_EMAIL, ADMIN_PASS, TRANSIT_URL
 from sync_plan import changed_fields, plan_upsert
+from transit_logic import route_points_toward
 
 PB_URL = TRANSIT_URL
 MJT_WEB_URL = "https://mjt.trans.my.id/pis/web"
@@ -48,7 +49,7 @@ def ensure_corridor_map_fields(token):
     existing = col.get("fields", [])
     names = {f["name"] for f in existing}
     changed = False
-    for fname in ("color", "polyline"):
+    for fname in ("color", "polyline", "polyline_return"):
         if fname not in names:
             existing.append({"name": fname, "type": "text", "required": False})
             changed = True
@@ -128,7 +129,10 @@ def main():
             "operating_hours": jam_ops,
             "student_friendly": kor in STUDENT_FRIENDLY_KORS,
             "color": str(r.get("color") or "#1D4ED8"),
-            "polyline": str(r.get("points") or ""),
+            # One line per direction, so every stop lies on the line of its own direction:
+            # polyline heads to `destination`, polyline_return heads back to `origin`.
+            "polyline": route_points_toward(routes_by_kor[kor], destination) or str(r.get("points") or ""),
+            "polyline_return": route_points_toward(routes_by_kor[kor], origin),
         }
         if kor in by_code:
             pb_req("PATCH", f"/api/collections/corridors/records/{by_code[kor]}", payload, token=token)
