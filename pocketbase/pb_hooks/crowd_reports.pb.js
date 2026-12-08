@@ -14,18 +14,33 @@ onRecordCreateRequest((e) => {
   const report = {
     report_type: record.getString("report_type"),
     vehicle: record.getString("vehicle"),
+    stop: record.getString("stop"),
     latitude: record.getFloat("latitude"),
     longitude: record.getFloat("longitude"),
     note: record.getString("note"),
     reporter_name: record.getString("reporter_name"),
   };
 
-  const error = rules.validateReport(report);
+  // Positions of the stop and bus the report points at, for the distance rules.
+  function position(collection, id) {
+    if (!id) {
+      return null;
+    }
+    try {
+      const r = $app.findRecordById(collection, id);
+      return { latitude: r.getFloat("latitude"), longitude: r.getFloat("longitude") };
+    } catch (err) {
+      return null;
+    }
+  }
+  const refs = { stop: position("stops", report.stop), vehicle: position("vehicles", report.vehicle) };
+
+  const error = rules.validateReport(report, refs);
   if (error) {
     throw new BadRequestError(error);
   }
 
-  record.set("trust_score", rules.trustScore(report.latitude, report.longitude));
+  record.set("trust_score", rules.trustScore(report.latitude, report.longitude, record.getBool("location_mocked")));
   // Nobody reviews reports yet, so none is marked as verified.
   record.set("is_verified", false);
 
