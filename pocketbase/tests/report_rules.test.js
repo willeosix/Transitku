@@ -55,3 +55,17 @@ test("note and reporter_name over the limit are rejected", () => {
 test("note at the limit passes", () => {
   assert.equal(rules.validateReport({ ...valid, note: "x".repeat(rules.MAX_NOTE_LENGTH) }), null);
 });
+
+test("photo with a non-image content type gets a message naming the allowed types", () => {
+  assert.match(rules.photoErrorMessage("validation_invalid_mime_type"), /JPEG, PNG, atau WebP/);
+});
+
+test("photo over the size limit gets a message with the limit", () => {
+  assert.match(rules.photoErrorMessage("validation_file_size_limit"), new RegExp(rules.PHOTO_MAX_MB + " MB"));
+});
+
+test("unknown photo error still gets a message for the client", () => {
+  const message = rules.photoErrorMessage("something_else");
+  assert.match(message, /Foto tidak valid/);
+  assert.match(message, /JPEG, PNG, atau WebP/);
+});

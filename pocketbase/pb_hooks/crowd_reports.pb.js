@@ -29,5 +29,15 @@ onRecordCreateRequest((e) => {
   // Nobody reviews reports yet, so none is marked as verified.
   record.set("is_verified", false);
 
-  return e.next();
+  // The optional photo is checked by PocketBase when the record is saved. Its error is rewritten
+  // here so the client gets the same kind of message as for the rules above.
+  try {
+    return e.next();
+  } catch (err) {
+    const photoError = err && err.value && err.value.data && err.value.data.photo;
+    if (photoError) {
+      throw new BadRequestError(rules.photoErrorMessage(photoError.code));
+    }
+    throw err;
+  }
 }, "crowd_reports");

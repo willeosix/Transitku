@@ -12,6 +12,11 @@ const MAX_NAME_LENGTH = 60;
 
 const REPORT_TYPES = ["FULL", "QUEUE", "TRAFFIC"];
 
+// Optional photo evidence. Same limits as the `photo` field in pocketbase/schema/transit_collections.json,
+// where PocketBase enforces them (content type is detected from the file bytes, not the name).
+const PHOTO_MAX_MB = 2;
+const PHOTO_TYPES_LABEL = "JPEG, PNG, atau WebP";
+
 function isNumber(value) {
   return typeof value === "number" && isFinite(value);
 }
@@ -64,6 +69,18 @@ function validateReport(report) {
   return null;
 }
 
+// PocketBase reports a rejected photo with an English validation code. Returns the message for the
+// API client, in the same language as the other report errors.
+function photoErrorMessage(code) {
+  if (code === "validation_invalid_mime_type") {
+    return "Foto harus berupa gambar " + PHOTO_TYPES_LABEL + ".";
+  }
+  if (code === "validation_file_size_limit") {
+    return "Ukuran foto maksimal " + PHOTO_MAX_MB + " MB.";
+  }
+  return "Foto tidak valid. Kirim satu gambar " + PHOTO_TYPES_LABEL + ", maksimal " + PHOTO_MAX_MB + " MB.";
+}
+
 module.exports = {
   BANDUNG_BOUNDS,
   TRUST_IN_BANDUNG,
@@ -74,5 +91,7 @@ module.exports = {
   hasGps,
   isInBandung,
   trustScore,
+  PHOTO_MAX_MB,
   validateReport,
+  photoErrorMessage,
 };
