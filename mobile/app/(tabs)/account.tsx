@@ -48,7 +48,7 @@ export default function AccountScreen() {
 
   return (
     <View style={[styles.screen, { backgroundColor: c.background, paddingTop: insets.top }]}>
-      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+      <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           {isHydrating ? <SessionSkeleton /> : user ? <Profile onSnack={setSnack} /> : <AuthForm />}
           <Settings onLanguage={() => setLangOpen(true)} onTheme={() => setThemeOpen(true)} />

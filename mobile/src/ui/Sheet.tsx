@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { Animated, Modal, PanResponder, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Animated, KeyboardAvoidingView, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SHEET_ANIM_MS, SHEET_DISMISS_DISTANCE, SHEET_SNAP_VELOCITY, SHEET_TAP_SLOP } from '../config/constants';
 import { useReduceMotion } from '../hooks/useReduceMotion';
@@ -53,7 +53,8 @@ export function Sheet({ visible, onClose, title, subtitle, children, closeButton
   );
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <View style={styles.root}>
+      {/* A search field inside the sheet must stay above the keyboard. */}
+      <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable
           style={[StyleSheet.absoluteFill, { backgroundColor: c.scrim }]}
           onPress={onClose}
@@ -80,9 +81,11 @@ export function Sheet({ visible, onClose, title, subtitle, children, closeButton
               </View>
             ) : null}
           </View>
-          <ScrollView bounces={false} contentContainerStyle={styles.content}>{children}</ScrollView>
+          <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+            {children}
+          </ScrollView>
         </Animated.View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
