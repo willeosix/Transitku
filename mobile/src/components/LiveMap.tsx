@@ -204,7 +204,10 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
           const next = v.expand?.next_stop ?? (v.next_stop ? stopById.get(v.next_stop) : undefined);
           const heading =
             next && distanceKm(v, next) * 1000 >= MAP_HEADING_MIN_M ? Math.round(bearingDeg(v, next)) : null;
-          const icon = svgData[level === 'RED' ? 'penumpang-padat' : level === 'YELLOW' ? 'penumpang-sedang' : 'penumpang-longgar'][scheme];
+          // No crowding icon for an off-route bus: the model value means nothing there.
+          const icon = v.off_route
+            ? ''
+            : svgData[level === 'RED' ? 'penumpang-padat' : level === 'YELLOW' ? 'penumpang-sedang' : 'penumpang-longgar'][scheme];
           return {
             id: v.id,
             lat: v.latitude,
@@ -215,7 +218,8 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
             fill,
             text: plateTextColor(fill),
             icon,
-            dim: Boolean(focusCorridorId && v.corridor !== focusCorridorId),
+            // Off-route buses (depot trip, detour) are drawn faded, like buses of other corridors.
+            dim: Boolean((focusCorridorId && v.corridor !== focusCorridorId) || v.off_route),
           };
         }),
     };

@@ -4,6 +4,7 @@ import { HEALTH_REFRESH_MS, LIVE_REFRESH_MS, REPORT_FRESH_MIN, REPORT_MIN_TRUST 
 import { dataAgeSec, latestUpdate } from '../logic/dataAge';
 import { ApiErrorKind, classifyApiError } from '../logic/errors';
 import { freshReports } from '../logic/liveReports';
+import { markOffRoute } from '../logic/route';
 import { getCorridors, getHealth, getRecentReports, getStops, getVehicles } from '../services/transitService';
 import { Corridor, CrowdReport, HealthStatus, Stop, Vehicle } from '../types/transit';
 
@@ -129,11 +130,14 @@ export function LiveDataProvider({ children }: { children: React.ReactNode }) {
     [reports, minute]
   );
 
+  // Off-route buses lose their next stop and ETA here, so every screen treats them the same way.
+  const markedVehicles = useMemo(() => markOffRoute(vehicles, corridors), [vehicles, corridors]);
+
   const value = useMemo<LiveData>(
     () => ({
       corridors,
       stops,
-      vehicles,
+      vehicles: markedVehicles,
       freshReports: fresh,
       staticState,
       liveState,
@@ -145,7 +149,7 @@ export function LiveDataProvider({ children }: { children: React.ReactNode }) {
       reload,
       addReport,
     }),
-    [corridors, stops, vehicles, fresh, staticState, liveState, errorKind, lastAttempt, health, now, reload, addReport]
+    [corridors, stops, markedVehicles, fresh, staticState, liveState, errorKind, lastAttempt, health, now, reload, addReport]
   );
 
   return <LiveDataContext.Provider value={value}>{children}</LiveDataContext.Provider>;

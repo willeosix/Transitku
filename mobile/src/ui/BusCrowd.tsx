@@ -41,6 +41,8 @@ export function ReportedNote({ summary, word }: { summary: ReportSummary; word?:
 /** Crowd chip for a bus, with the report note when riders reported it in the last minutes. */
 export function BusCrowd({ vehicle, kind = 'inline' }: { vehicle: Vehicle; kind?: 'chip' | 'inline' }) {
   const crowdOf = useBusCrowd();
+  // The crowding model assumes a bus in service; for a depot trip or detour it means nothing.
+  if (vehicle.off_route) return null;
   const { level, report } = crowdOf(vehicle);
   if (!report) return <CrowdChip status={level} percent={vehicle.load_factor} kind={kind} />;
   return (
