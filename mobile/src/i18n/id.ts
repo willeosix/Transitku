@@ -345,7 +345,6 @@ export const id = {
   // Not found
   'notFound.title': 'Halaman tidak ditemukan',
   'notFound.action': 'Kembali ke Beranda',
-  'map.studentFriendly': 'Ramah pelajar',
   'form.gpsOut': 'Lokasi di luar Kota Bandung terlampir',
   'form.gpsOff': 'Lokasi tidak dikirim. Laporan ditandai Tanpa GPS.',
 } as const;
