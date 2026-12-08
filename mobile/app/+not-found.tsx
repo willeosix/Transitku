@@ -1,53 +1,26 @@
+import { useRouter } from 'expo-router';
 import React from 'react';
-import { Link, Stack } from 'expo-router';
-import { StyleSheet, Text, View } from 'react-native';
-import { colors, radius, spacing, typography } from '../src/theme/tokens';
+import { StyleSheet, View } from 'react-native';
+import { useI18n } from '../src/i18n';
+import { useTheme } from '../src/theme/ThemeContext';
+import { spacing } from '../src/theme/tokens';
+import { StateCard } from '../src/ui/StateCard';
 
 export default function NotFoundScreen() {
+  const router = useRouter();
+  const { c } = useTheme();
+  const { t } = useI18n();
   return (
-    <>
-      <Stack.Screen options={{ title: 'Halaman tidak ditemukan' }} />
-      <View style={styles.container}>
-        <Text style={styles.title}>Halaman tidak ditemukan</Text>
-        <Text style={styles.description}>
-          Rute yang Anda buka tidak tersedia di TransitKu
-        </Text>
-        <Link href="/" style={styles.link}>
-          <Text style={styles.linkText}>Kembali ke Koridor</Text>
-        </Link>
-      </View>
-    </>
+    <View style={[styles.container, { backgroundColor: c.background }]}>
+      <StateCard
+        illustration="ilustrasi-server-error"
+        title={t('notFound.title')}
+        action={{ label: t('notFound.action'), onPress: () => router.replace('/') }}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: spacing.xxl,
-    backgroundColor: colors.background,
-    gap: spacing.sm,
-  },
-  title: {
-    ...typography.sectionTitle,
-  },
-  description: {
-    ...typography.body,
-    color: colors.textMuted,
-    textAlign: 'center',
-  },
-  link: {
-    marginTop: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.sm,
-    borderRadius: radius.control,
-    backgroundColor: colors.accent,
-  },
-  linkText: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '500',
-    color: colors.accentText,
-  },
+  container: { flex: 1, justifyContent: 'center', padding: spacing.lg },
 });

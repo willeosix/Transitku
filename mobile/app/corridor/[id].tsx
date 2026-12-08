@@ -1,463 +1,315 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  Pressable,
-  RefreshControl,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
-import { Feather } from '@expo/vector-icons';
-import { BandungLiveMap } from '../../src/components/BandungLiveMap';
-import { EmptyState } from '../../src/components/EmptyState';
-import { ErrorState } from '../../src/components/ErrorState';
-import { LoadingState } from '../../src/components/LoadingState';
-import { StopCard } from '../../src/components/StopCard';
-import { VehicleCard } from '../../src/components/VehicleCard';
+import { useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { LiveMap } from '../../src/components/LiveMap';
+import { BusRow, DividerRow, RouteText, useHoursText } from '../../src/components/Rows';
+import { LIVE_REFRESH_MS } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
-import { getApiErrorMessage } from '../../src/services/api';
-import { scheduleDepartureReminder } from '../../src/services/notificationService';
-import {
-  getCorridorById,
-  getStopsByCorridor,
-  getVehiclesByCorridor,
-} from '../../src/services/transitService';
-import { colors, radius, spacing, typography } from '../../src/theme/tokens';
+import { useLiveData } from '../../src/context/LiveDataContext';
+import { useI18n } from '../../src/i18n';
+import { Icon } from '../../src/icons/Icon';
+import { ApiErrorKind, classifyApiError } from '../../src/logic/errors';
+import { formatRupiah, noBreakHyphens } from '../../src/logic/format';
+import { groupStopsByDirection } from '../../src/logic/stops';
+import { crowdLevel, hasKnownEta, sortByEta } from '../../src/logic/vehicles';
+import { scheduleArrivalReminder } from '../../src/services/notificationService';
+import { getCorridorById, getStopsByCorridor, getVehicles } from '../../src/services/transitService';
+import { useTheme } from '../../src/theme/ThemeContext';
+import { radius, spacing } from '../../src/theme/tokens';
 import { Corridor, Stop, Vehicle } from '../../src/types/transit';
-import { formatRupiah } from '../../src/utils/format';
+import { AppBar } from '../../src/ui/AppBar';
+import { Button } from '../../src/ui/Button';
+import { IconButton } from '../../src/ui/IconButton';
+import { LiveStatus } from '../../src/ui/LiveStatus';
+import { plateLabel } from '../../src/ui/Plate';
+import { Skeleton } from '../../src/ui/Skeleton';
+import { Snackbar } from '../../src/ui/Snackbar';
+import { StateCard } from '../../src/ui/StateCard';
+import { T } from '../../src/ui/T';
+
+type LoadState = 'loading' | 'ready' | 'error';
 
 export default function CorridorDetailScreen() {
-  const params = useLocalSearchParams<{ id?: string; code?: string; name?: string }>();
-  const corridorId = typeof params.id === 'string' ? params.id : '';
+  const params = useLocalSearchParams<{ id?: string }>();
+  const id = typeof params.id === 'string' ? params.id : '';
+  const router = useRouter();
+  const { c } = useTheme();
+  const { t, locale } = useI18n();
+  const hoursText = useHoursText();
+  const shared = useLiveData();
   const { favoriteCorridors, toggleFavoriteCorridor } = useAuth();
 
-  const [corridor, setCorridor] = useState<Corridor | null>(null);
+  // Route, hours and fare come with the shared corridor list, so they show at once.
+  const [corridor, setCorridor] = useState<Corridor | null>(() => shared.corridors.find((k) => k.id === id) ?? null);
   const [stops, setStops] = useState<Stop[]>([]);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [state, setState] = useState<LoadState>('loading');
+  const [errorKind, setErrorKind] = useState<ApiErrorKind | null>(null);
+  const [notFound, setNotFound] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [reminderNotice, setReminderNotice] = useState<string | null>(null);
+  const [snack, setSnack] = useState<string | null>(null);
+  const hideSnack = useCallback(() => setSnack(null), []);
+  const loaded = useRef<{ corridor: Corridor | null; stops: Stop[] }>({ corridor, stops: [] });
 
-  const loadDetail = useCallback(
-    async (isRefresh = false, silent = false) => {
-      if (!corridorId) {
-        setError('ID koridor tidak valid');
-        setLoading(false);
+  const load = useCallback(
+    async (silent = false) => {
+      if (!id) {
+        setNotFound(true);
         return;
       }
-
-      if (!silent) {
-        if (isRefresh) {
-          setRefreshing(true);
-        } else {
-          setLoading(true);
-        }
-      }
-      setError(null);
-
+      if (!silent) setState((s) => (s === 'ready' ? s : 'loading'));
       try {
-        const [corridorData, stopItems, vehicleItems] = await Promise.all([
-          getCorridorById(corridorId),
-          getStopsByCorridor(corridorId),
-          getVehiclesByCorridor(corridorId),
+        const [k, s, v] = await Promise.all([
+          loaded.current.corridor ?? getCorridorById(id),
+          loaded.current.stops.length > 0 ? loaded.current.stops : getStopsByCorridor(id),
+          getVehicles(id),
         ]);
-        setCorridor(corridorData);
-        setStops(stopItems);
-        setVehicles(vehicleItems);
-      } catch (err) {
-        if (!silent) {
-          setError(getApiErrorMessage(err));
-        }
-      } finally {
-        setLoading(false);
-        setRefreshing(false);
+        loaded.current = { corridor: k, stops: s };
+        setCorridor(k);
+        setStops(s);
+        setVehicles(v);
+        setState('ready');
+        setErrorKind(null);
+      } catch (error) {
+        const kind = classifyApiError(error);
+        if (kind === 'not_found') setNotFound(true);
+        setErrorKind(kind);
+        setState('error');
       }
     },
-    [corridorId]
+    [id]
   );
 
+  // Polling only while this screen is open.
   useEffect(() => {
-    loadDetail();
-  }, [loadDetail]);
-
-  useEffect(() => {
-    if (!corridorId) {
-      return;
-    }
-    const timer = setInterval(() => {
-      loadDetail(false, true);
-    }, 15000);
+    load();
+    const timer = setInterval(() => load(true), LIVE_REFRESH_MS);
     return () => clearInterval(timer);
-  }, [corridorId, loadDetail]);
+  }, [load]);
 
-  const sortedVehicles = useMemo(() => {
-    return [...vehicles].sort((a, b) => a.eta_next_stop_min - b.eta_next_stop_min);
-  }, [vehicles]);
+  const sorted = useMemo(() => sortByEta(vehicles), [vehicles]);
+  const directions = useMemo(() => groupStopsByDirection(stops), [stops]);
+  const nearest = sorted[0];
+  // "Bus padat" advice: the next bus comes about one headway later (model value, decisions.md 2026-12-06).
+  const nextOk =
+    nearest && hasKnownEta(nearest) && crowdLevel(nearest) === 'RED' && nearest.headway_min > 0
+      ? sorted.slice(1).find((v) => hasKnownEta(v) && v.toward === nearest.toward && crowdLevel(v) !== 'RED')
+      : undefined;
+  const favorite = favoriteCorridors.includes(id);
+  const plate = plateLabel(corridor);
 
-  const nearestVehicle = sortedVehicles[0];
-  const recommendedNextVehicle = useMemo(() => {
-    if (!nearestVehicle || nearestVehicle.crowd_status !== 'RED') {
-      return null;
-    }
-    return (
-      sortedVehicles.find(
-        (v) => v.id !== nearestVehicle.id && v.crowd_status !== 'RED'
-      ) ??
-      sortedVehicles[1] ??
-      null
+  const remind = async (bus: Vehicle, minutes: number) => {
+    const result = await scheduleArrivalReminder(minutes, {
+      title: t('corridor.reminderTitle', { plate: bus.plate_number }),
+      body: t('corridor.reminderBody', { code: plate, toward: bus.toward, minutes }),
+    });
+    setSnack(
+      result.scheduled
+        ? t('corridor.reminderSet', { minutes: Math.round(result.delaySec / 60) })
+        : t('corridor.reminderDenied')
     );
-  }, [nearestVehicle, sortedVehicles]);
-
-  const handleScheduleReminder = async (vehicle: Vehicle) => {
-    const result = await scheduleDepartureReminder(
-      vehicle.plate_number,
-      corridor?.name ?? params.name ?? 'Koridor TransitKu',
-      vehicle.eta_next_stop_min
-    );
-    setReminderNotice(result.message);
   };
 
-  const isFavorite = corridorId ? favoriteCorridors.includes(corridorId) : false;
-  const headerTitle = corridor?.code ?? params.code ?? 'Detail koridor';
+  const onRefresh = async () => {
+    setRefreshing(true);
+    await load(true);
+    setRefreshing(false);
+  };
+
+  const offline = state === 'error' && errorKind === 'offline';
 
   return (
-    <View style={styles.screen}>
-      <Stack.Screen options={{ title: headerTitle }} />
-
-      {loading ? (
-        <LoadingState message="Memuat peta, armada, dan halte koridor" />
-      ) : error ? (
-        <ErrorState message={error} onRetry={() => loadDetail()} />
+    <View style={[styles.screen, { backgroundColor: c.background }]}>
+      <AppBar
+        title={corridor ? t('corridor.title', { plate }) : ''}
+        right={
+          corridor ? (
+            <IconButton
+              icon={favorite ? 'favorit' : 'favorit-garis'}
+              label={favorite ? t('map.favoriteRemove', { code: plate }) : t('map.favoriteAdd', { code: plate })}
+              selected={favorite}
+              onPress={() => toggleFavoriteCorridor(id)}
+            />
+          ) : null
+        }
+      />
+      {notFound ? (
+        <View style={styles.content}>
+          <StateCard
+            illustration="ilustrasi-server-error"
+            title={t('corridor.notFound')}
+            action={{ label: t('corridor.noBus.action'), onPress: () => router.navigate('/map') }}
+          />
+        </View>
       ) : (
         <ScrollView
           contentContainerStyle={styles.content}
           refreshControl={
-            <RefreshControl
-              refreshing={refreshing}
-              onRefresh={() => loadDetail(true)}
-              tintColor={colors.accent}
-            />
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={c.primary} colors={[c.primary]} />
           }
         >
           {corridor ? (
-            <View style={styles.summaryCard}>
-              <View style={styles.topRow}>
-                <View style={styles.codePlate}>
-                  <Text style={styles.codeText}>{corridor.code}</Text>
-                </View>
-                {corridor.student_friendly ? (
-                  <View style={styles.studentTag}>
-                    <Text style={styles.studentTagText}>Ramah pelajar</Text>
-                  </View>
+            <View style={styles.summary}>
+              <RouteText corridor={corridor} />
+              <View style={styles.meta}>
+                <Icon name="jam" size={24} />
+                <T variant="secondary" color="text2" tabular>{hoursText(corridor)}</T>
+                {corridor.fare ? (
+                  <T variant="secondary" color="text2" tabular>{formatRupiah(corridor.fare, locale)}</T>
                 ) : null}
-                <View style={styles.spacer} />
-                <Text style={styles.fareText}>{formatRupiah(corridor.fare)}</Text>
               </View>
-
-              <Text style={styles.corridorName}>{corridor.name}</Text>
-
-              <View style={styles.infoRow}>
-                <Feather name="navigation" size={14} color={colors.textMuted} />
-                <Text style={styles.infoText}>
-                  {corridor.origin} ke {corridor.destination}
-                </Text>
-              </View>
-
-              <View style={styles.infoRow}>
-                <Feather name="clock" size={14} color={colors.textMuted} />
-                <Text style={styles.infoText}>{corridor.operating_hours}</Text>
-              </View>
-
-              <Pressable
-                style={[styles.favActionBtn, isFavorite && styles.favActionBtnActive]}
-                onPress={() => toggleFavoriteCorridor(corridor.id)}
-              >
-                <Feather
-                  name="bookmark"
-                  size={15}
-                  color={isFavorite ? colors.accent : colors.textPrimary}
-                />
-                <Text
-                  style={[styles.favActionText, isFavorite && styles.favActionTextActive]}
-                >
-                  {isFavorite ? 'Tersimpan di Koridor Favorit' : 'Simpan ke Koridor Favorit'}
-                </Text>
-              </Pressable>
             </View>
-          ) : null}
-
-          <BandungLiveMap
-            vehicles={sortedVehicles}
-            corridors={corridor ? [corridor] : []}
-            stops={stops}
-            height={224}
-            title={`Peta live ${headerTitle}`}
-            subtitle={`${sortedVehicles.length} bus live · ${stops.length} shelter pada koridor`}
-          />
-
-          {reminderNotice ? (
-            <View style={styles.reminderBanner}>
-              <Feather name="bell" size={15} color={colors.statusGreenText} />
-              <Text style={styles.reminderText}>{reminderNotice}</Text>
-              <Pressable onPress={() => setReminderNotice(null)}>
-                <Feather name="x" size={15} color={colors.statusGreenText} />
-              </Pressable>
+          ) : (
+            <View style={styles.summary}>
+              <Skeleton width="80%" height={20} />
+              <Skeleton width="50%" height={16} />
             </View>
-          ) : null}
+          )}
 
-          {nearestVehicle && nearestVehicle.crowd_status === 'RED' && recommendedNextVehicle ? (
-            <View style={styles.recommendCard}>
-              <View style={styles.recommendHeader}>
-                <Feather name="info" size={16} color={colors.accent} />
-                <Text style={styles.recommendTitle}>Rekomendasi armada berikutnya</Text>
-              </View>
-              <Text style={styles.recommendBody}>
-                Armada terdekat {nearestVehicle.plate_number} penuh ({nearestVehicle.load_factor}%).
-                Armada berikutnya {recommendedNextVehicle.plate_number} ({recommendedNextVehicle.crowd_status},{' '}
-                {recommendedNextVehicle.load_factor}%) tiba dengan selisih{' '}
-                {Math.max(
-                  1,
-                  recommendedNextVehicle.eta_next_stop_min - nearestVehicle.eta_next_stop_min ||
-                    nearestVehicle.headway_min
-                )}{' '}
-                menit (headway {nearestVehicle.headway_min} menit).
-              </Text>
-              {recommendedNextVehicle.crowd_status === 'GREEN' ? (
-                <Pressable
-                  style={styles.recommendBtn}
-                  onPress={() => handleScheduleReminder(recommendedNextVehicle)}
-                >
-                  <Feather name="bell" size={14} color={colors.accentText} />
-                  <Text style={styles.recommendBtnText}>
-                    Ingatkan sebelum {recommendedNextVehicle.plate_number} tiba
-                  </Text>
-                </Pressable>
+          {state === 'loading' ? (
+            <Skeleton height={200} radius={radius.lg} />
+          ) : offline ? (
+            <View style={[styles.mapBox, { backgroundColor: c.mapLand, borderColor: c.border }]} />
+          ) : (
+            <LiveMap
+              style={[styles.mapBox, { borderColor: c.border }]}
+              label={t('map.a11y')}
+              corridors={corridor ? [corridor] : []}
+              stops={stops}
+              vehicles={state === 'ready' ? vehicles : []}
+              focusCorridorId={id}
+            />
+          )}
+
+          {state === 'loading' ? (
+            <BusListSkeleton />
+          ) : state === 'error' ? (
+            <StateCard
+              illustration={offline ? 'ilustrasi-offline' : 'ilustrasi-server-error'}
+              title={offline ? t('corridor.offline.title') : t('corridor.error.title')}
+              body={offline ? t('corridor.offline.body') : t('corridor.error.body')}
+              action={{ label: t('common.retry'), onPress: () => load() }}
+            />
+          ) : (
+            <>
+              {nearest && nextOk ? (
+                <View style={[styles.advice, { backgroundColor: c.primarySoft }]}>
+                  <View style={styles.adviceText}>
+                    <Icon name="headway" size={24} />
+                    <T variant="body" style={{ color: c.onPrimarySoft, flex: 1 }}>
+                      {t('corridor.advice', {
+                        percent: Math.round(nearest.load_factor),
+                        gap: nearest.headway_min,
+                        level: t(`crowd.${crowdLevel(nextOk)}`),
+                      })}
+                    </T>
+                  </View>
+                  <Button label={t('corridor.remind')} onPress={() => remind(nextOk, nearest.headway_min)} fill />
+                </View>
               ) : null}
+
+              <View style={styles.section}>
+                <View style={styles.sectionHead}>
+                  <T variant="title" accessibilityRole="header" style={styles.flex}>{t('corridor.liveBuses')}</T>
+                  <T variant="secondary" color="text2" tabular>{t('corridor.busCount', { n: sorted.length })}</T>
+                </View>
+                <LiveStatus />
+                {sorted.length === 0 ? (
+                  <StateCard
+                    illustration="ilustrasi-tidak-ada-bus"
+                    title={t('corridor.noBus.title')}
+                    body={t('corridor.noBus.body', { hours: hoursText(corridor) })}
+                    action={{ label: t('corridor.noBus.action'), onPress: () => router.navigate('/map'), kind: 'secondary' }}
+                  />
+                ) : (
+                  <View>
+                    {sorted.map((v, i) => {
+                      const next = v.expand?.next_stop;
+                      return (
+                        <BusRow
+                          key={v.id}
+                          vehicle={v}
+                          corridor={corridor ?? undefined}
+                          showPlate={false}
+                          title={`${v.plate_number}   ${t('corridor.towardShort', { toward: noBreakHyphens(v.toward || '') })}`}
+                          detail={
+                            hasKnownEta(v) && next
+                              ? t('corridor.nextStopRow', { name: noBreakHyphens(next.name), minutes: v.eta_next_stop_min })
+                              : t('corridor.etaUnknown')
+                          }
+                          minutes={null}
+                          last={i === sorted.length - 1}
+                        />
+                      );
+                    })}
+                  </View>
+                )}
+              </View>
+            </>
+          )}
+
+          {directions.length > 0 ? (
+            <View style={styles.section}>
+              <T variant="title" accessibilityRole="header">{t('corridor.stops')}</T>
+              {directions.map((group) => (
+                <View key={group.toward} style={styles.direction}>
+                  <View style={styles.sectionHead}>
+                    <T variant="bodyStrong" style={styles.flex}>
+                      {t('corridor.towardHeading', { toward: noBreakHyphens(group.toward) })}
+                    </T>
+                    <T variant="secondary" color="text2" tabular>{t('corridor.stopCount', { n: group.stops.length })}</T>
+                  </View>
+                  <View>
+                    {group.stops.map((s, i) => (
+                      <DividerRow key={s.id} last={i === group.stops.length - 1}>
+                        <T variant="secondary" color="text2" tabular style={styles.seq}>{s.sequence}</T>
+                        <T variant="body" style={styles.flex}>{noBreakHyphens(s.name)}</T>
+                      </DividerRow>
+                    ))}
+                  </View>
+                </View>
+              ))}
             </View>
           ) : null}
-
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Armada live di koridor ini</Text>
-            <Text style={styles.countText}>{sortedVehicles.length} unit</Text>
-          </View>
-
-          {sortedVehicles.length === 0 ? (
-            <EmptyState
-              icon="navigation"
-              title="Belum ada armada aktif"
-              description="Tarik ke bawah untuk memuat ulang posisi bus live"
-            />
-          ) : (
-            <View style={styles.stack}>
-              {sortedVehicles.map((vehicle) => (
-                <VehicleCard
-                  key={vehicle.id}
-                  vehicle={vehicle}
-                  onRemindPress={handleScheduleReminder}
-                />
-              ))}
-            </View>
-          )}
-
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Urutan halte resmi</Text>
-            <Text style={styles.countText}>{stops.length} halte</Text>
-          </View>
-
-          {stops.length === 0 ? (
-            <EmptyState
-              icon="map-pin"
-              title="Belum ada halte terdaftar"
-              description="Koridor ini belum memiliki data halte pada server"
-            />
-          ) : (
-            <View style={styles.stack}>
-              {stops.map((stop, index) => (
-                <StopCard
-                  key={stop.id}
-                  stop={stop}
-                  showSequence
-                  isLast={index === stops.length - 1}
-                />
-              ))}
-            </View>
-          )}
         </ScrollView>
       )}
+      <Snackbar message={snack} onHide={hideSnack} />
+    </View>
+  );
+}
+
+function BusListSkeleton() {
+  return (
+    <View style={styles.section}>
+      <View style={styles.sectionHead}>
+        <Skeleton width={200} height={24} />
+        <Skeleton width={48} height={16} />
+      </View>
+      {[0, 1, 2].map((i) => (
+        <DividerRow key={i} last={i === 2}>
+          <View style={styles.skeletonText}>
+            <Skeleton width="50%" height={16} />
+            <Skeleton width="40%" height={16} />
+          </View>
+          <Skeleton width={48} height={24} />
+        </DividerRow>
+      ))}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  screen: {
-    flex: 1,
-    backgroundColor: colors.background,
-  },
-  content: {
-    padding: spacing.lg,
-    gap: spacing.lg,
-  },
-  summaryCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.border,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  topRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    flexWrap: 'wrap',
-  },
-  codePlate: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.tag,
-    backgroundColor: colors.textPrimary,
-  },
-  codeText: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '600',
-    color: colors.surface,
-    ...typography.tabular,
-  },
-  studentTag: {
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    borderRadius: radius.tag,
-    backgroundColor: colors.accentSoft,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-  },
-  studentTagText: {
-    fontSize: 12,
-    lineHeight: 16,
-    fontWeight: '500',
-    color: colors.accent,
-  },
-  spacer: {
-    flex: 1,
-  },
-  fareText: {
-    fontSize: 15,
-    lineHeight: 20,
-    fontWeight: '600',
-    color: colors.textPrimary,
-    ...typography.tabular,
-  },
-  corridorName: {
-    ...typography.sectionTitle,
-    fontSize: 18,
-    lineHeight: 24,
-    marginTop: spacing.xs,
-  },
-  infoRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  infoText: {
-    ...typography.body,
-    flex: 1,
-  },
-  favActionBtn: {
-    marginTop: spacing.sm,
-    height: 40,
-    borderRadius: radius.control,
-    backgroundColor: colors.raised,
-    borderWidth: 1,
-    borderColor: colors.borderStrong,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  favActionBtnActive: {
-    backgroundColor: colors.accentSoft,
-    borderColor: colors.accentBorder,
-  },
-  favActionText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    color: colors.textPrimary,
-  },
-  favActionTextActive: {
-    color: colors.accent,
-  },
-  reminderBanner: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-    padding: spacing.md,
-    borderRadius: radius.control,
-    backgroundColor: colors.statusGreenBg,
-    borderWidth: 1,
-    borderColor: colors.statusGreenBorder,
-  },
-  reminderText: {
-    ...typography.body,
-    color: colors.statusGreenText,
-    flex: 1,
-  },
-  recommendCard: {
-    backgroundColor: colors.accentSoft,
-    borderRadius: radius.card,
-    borderWidth: 1,
-    borderColor: colors.accentBorder,
-    padding: spacing.lg,
-    gap: spacing.sm,
-  },
-  recommendHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: spacing.sm,
-  },
-  recommendTitle: {
-    fontSize: 14,
-    lineHeight: 20,
-    fontWeight: '600',
-    color: colors.accent,
-  },
-  recommendBody: {
-    ...typography.body,
-    color: colors.textPrimary,
-  },
-  recommendBtn: {
-    marginTop: spacing.xs,
-    height: 40,
-    borderRadius: radius.control,
-    backgroundColor: colors.accent,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: spacing.sm,
-  },
-  recommendBtnText: {
-    fontSize: 13,
-    lineHeight: 18,
-    fontWeight: '500',
-    color: colors.accentText,
-  },
-  sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginTop: spacing.xs,
-  },
-  sectionTitle: {
-    ...typography.sectionTitle,
-  },
-  countText: {
-    ...typography.meta,
-    ...typography.tabular,
-  },
-  stack: {
-    gap: spacing.md,
-  },
+  screen: { flex: 1 },
+  flex: { flex: 1 },
+  content: { padding: spacing.lg, gap: spacing.xl, paddingBottom: spacing.xxl },
+  summary: { gap: spacing.sm },
+  meta: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, flexWrap: 'wrap' },
+  mapBox: { height: 200, borderRadius: radius.lg, borderWidth: 1 },
+  advice: { borderRadius: radius.lg, padding: spacing.lg, gap: spacing.md },
+  adviceText: { flexDirection: 'row', gap: spacing.sm, alignItems: 'flex-start' },
+  section: { gap: spacing.sm },
+  sectionHead: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: spacing.sm },
+  direction: { gap: spacing.xs, paddingTop: spacing.sm },
+  seq: { width: 32 },
+  skeletonText: { flex: 1, gap: spacing.sm },
 });
