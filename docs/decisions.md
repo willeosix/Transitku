@@ -1,0 +1,31 @@
+# Backend decisions
+
+Newest first. Each entry: date, decision, reason, follow-up. Decisions about the mobile app are in `mobile/docs/decisions.md`.
+
+## 2026-12-08: Optional photo evidence for crowd reports
+
+- **Context:** a crowd report ("bus penuh", "antrean", "macet") is only text and a GPS point. A photo lets other commuters judge the report themselves.
+- **Decision:** `crowd_reports` gets an optional file field `photo`. A report without a photo stays valid, and existing reports are unchanged.
+- **Upload:** `POST /api/v1/crowd-reports` as `multipart/form-data`, file field name `photo`, the other report fields as text fields in the same form. JSON without a photo still works. Login and the 2-per-minute limit apply as before.
+- **Limits:**
+  - one image per report, JPEG, PNG or WebP, max 2 MB;
+  - PocketBase detects the type from the file content, so a text file renamed `.jpg` is rejected (400);
+  - the gateway accepts requests up to 3 MB, and a bigger request gets 413 before it reaches PocketBase;
+  - error messages are in Bahasa Indonesia, like the other report rules (`pocketbase/pb_hooks/report_rules.js`).
+- **Reading:** `GET /api/v1/files/crowd_reports/{recordId}/{filename}`, with `?thumb=400x0` for a 400 px wide thumbnail. Same access as the other read routes (X-API-Key or Bearer). Only this collection is exposed, and the route is GET only. Responses carry PocketBase's cache header (`max-age=2592000`).
+- **Not done yet:**
+  - no moderation: anyone with an API key can see every photo, and admins remove bad reports in the PocketBase admin UI;
+  - the backend stores the file as sent, including EXIF metadata (GPS position, phone model). The app should re-encode or compress the photo before upload, which also removes EXIF;
+  - photos are stored on the STB disk with no size quota per user.
+- **Deploy:** after `git pull` and `docker compose up -d --build`, run `python3 backend/update_schema_and_seed.py` once to add the field, then `git restore pocketbase/schema/transit_collections.json`.
+- **Tested (local docker compose, 2026-12-08, not on the STB):**
+  - report without photo: 200, `photo` is `""`;
+  - report with an 800x600 PNG: 200, `photo` holds the file name;
+  - 4 MB file: 413 with a JSON message;
+  - 2.5 MB image: 400 "Ukuran foto maksimal 2 MB.";
+  - text file renamed `.jpg`: 400 "Foto harus berupa gambar JPEG, PNG, atau WebP.";
+  - photo without login: 401;
+  - GET photo: 200 `image/png`; GET `?thumb=400x0`: 200, 400x300;
+  - GET photo without key: 401; POST to the file URL: 403; another collection's file URL: 404;
+  - `GET /crowd-reports` and `GET /vehicles`: 200;
+  - unit tests: `node --test pocketbase/tests/report_rules.test.js` (15 pass).

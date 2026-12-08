@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: TransitKu API (Kelompok Aglio)
-  version: 1.1.0
+  version: 1.2.0
   description: |
     API posisi bus Metro Jabar Trans (MJT) di Kota Bandung secara real-time: koridor, halte dua arah,
     posisi dan kepadatan bus, halte berikutnya dan ETA, halte terdekat, kedatangan bus per halte,
@@ -377,6 +377,9 @@ paths:
       description: >-
         Token login wajib; X-API-Key saja ditolak. Maksimal 2 laporan per menit per klien.
         `trust_score` dan `is_verified` diisi server dan nilai dari klien diabaikan.
+        Foto bukti opsional: kirim sebagai `multipart/form-data` dengan field file `photo`
+        (satu gambar JPEG, PNG, atau WebP, maks. 2 MB; jenis file dicek dari isinya, bukan namanya).
+        Field lain dikirim sebagai field teks di form yang sama. Tanpa foto, JSON tetap bisa dipakai.
       security: [{ BearerAuth: [] }]
       requestBody:
         required: true
@@ -384,13 +387,28 @@ paths:
           application/json:
             schema: { $ref: '#/components/schemas/CrowdReportInput' }
             example: { report_type: FULL, vehicle: ks1m66k4e4he92r, reported_status: RED, reporter_name: Budi, note: Penuh sampai pintu, latitude: -6.9147, longitude: 107.6098 }
+          multipart/form-data:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/CrowdReportInput'
+                - type: object
+                  properties:
+                    photo: { type: string, format: binary, description: "Opsional. Satu gambar JPEG, PNG, atau WebP, maks. 2 MB." }
+            encoding:
+              photo: { contentType: "image/jpeg, image/png, image/webp" }
       responses:
         '200':
           description: Laporan tersimpan.
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CrowdReport' }
-        '400': { $ref: '#/components/responses/BadRequest' }
+        '400':
+          description: >-
+            Data tidak valid, termasuk foto yang bukan gambar JPEG, PNG, atau WebP, atau lebih dari 2 MB.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { status: 400, message: Foto harus berupa gambar JPEG, PNG, atau WebP., data: {} }
         '401':
           description: Belum login atau token tidak valid.
           content:
@@ -403,6 +421,12 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/GatewayError' }
               example: { error: Too Many Requests, message: Terlalu banyak laporan dalam waktu singkat. Coba lagi dalam satu menit. }
+        '413':
+          description: Request lebih dari 3 MB (foto terlalu besar).
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GatewayError' }
+              example: { error: Payload Too Large, message: Laporan terlalu besar. Foto maksimal 2 MB. }
   /crowd-reports/{id}:
     get:
       tags: [Laporan]
@@ -417,6 +441,29 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/CrowdReport' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /files/crowd_reports/{recordId}/{filename}:
+    get:
+      tags: [Laporan]
+      summary: Foto bukti laporan (hanya baca)
+      description: >-
+        `recordId` adalah `id` laporan dan `filename` adalah nilai field `photo`-nya. Contoh:
+        `/api/v1/files/crowd_reports/{id}/{photo}?thumb=400x0`.
+        Tanpa `thumb` memberi file asli. Respons boleh di-cache (`Cache-Control: max-age=2592000`).
+        Foto belum dimoderasi; admin bisa menghapus laporan di PocketBase.
+      parameters:
+        - { name: recordId, in: path, required: true, schema: { type: string } }
+        - { name: filename, in: path, required: true, schema: { type: string } }
+        - { name: thumb, in: query, schema: { type: string, enum: ["400x0"] }, description: "Thumbnail lebar 400 px, tinggi mengikuti rasio" }
+      responses:
+        '200':
+          description: Gambar.
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '404': { $ref: '#/components/responses/NotFound' }
 
@@ -658,6 +705,11 @@ components:
         longitude: { type: number, description: "0 bila tanpa GPS" }
         trust_score: { type: number, description: "Diisi server dari GPS: di Bandung 90, di luar 55, tanpa GPS 75" }
         is_verified: { type: boolean, description: "Selalu false; laporan belum diperiksa siapa pun" }
+        photo:
+          type: string
+          description: >-
+            Nama file foto bukti, string kosong bila tanpa foto. URL:
+            `/api/v1/files/crowd_reports/{id}/{photo}`, thumbnail dengan `?thumb=400x0`.
         created: { type: string }
         expand:
           type: object
