@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios, { InternalAxiosRequestConfig } from 'axios';
 import { API_TIMEOUT_MS, STORAGE_KEYS } from '../config/constants';
 import type { Translate } from '../i18n';
-import { classifyApiError, serverMessage } from '../logic/errors';
+import { classifyApiError } from '../logic/errors';
 
 // Live gateway by default. For a local backend (docker compose), set
 // EXPO_PUBLIC_API_BASE_URL in mobile/.env.local, e.g. http://192.168.1.10/api/v1.
@@ -48,7 +48,8 @@ export function getApiErrorMessage(error: unknown, t: Translate): string {
     case 'not_found':
       return t('error.notFound');
     case 'validation':
-      return serverMessage(error) ?? t('error.unknown');
+      // The server's own message is in one language only; the app words it itself.
+      return t('error.validation');
     default:
       return t('error.unknown');
   }

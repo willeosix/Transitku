@@ -18,8 +18,10 @@ import { DividerRow } from '../../src/components/Rows';
 import {
   REPORTER_NAME_MAX,
   REPORT_BUS_CHOICES,
+  REPORT_BUS_MAX_M,
   REPORT_BUS_TRUSTED_M,
   REPORT_NOTE_MAX,
+  REPORT_QUEUE_MAX_M,
   STOP_PICKER_COUNT,
   STOP_SEARCH_LIMIT,
 } from '../../src/config/constants';
@@ -29,7 +31,7 @@ import { useLocation } from '../../src/context/LocationContext';
 import { useMyShelter } from '../../src/hooks/useMyShelter';
 import { useI18n } from '../../src/i18n';
 import { Icon, IconName } from '../../src/icons/Icon';
-import { classifyApiError, serverMessage } from '../../src/logic/errors';
+import { classifyApiError, ReportRejectReason, reportRejectReason } from '../../src/logic/errors';
 import { distanceParts, noBreakHyphens } from '../../src/logic/format';
 import { distanceKm } from '../../src/logic/geo';
 import { isListOnlyReport, reportBlock, ReportErrors, validateReport } from '../../src/logic/reports';
@@ -227,7 +229,7 @@ export default function NewReportScreen() {
           setSendError({ kind: 'message', text: t('error.rateLimited') });
           break;
         case 'validation':
-          setSendError({ kind: 'message', text: serverMessage(error) ?? t('error.unknown') });
+          setSendError({ kind: 'message', text: rejectText(reportRejectReason(error)) });
           break;
         case 'too_large':
           setSendError({ kind: 'message', text: t('form.photoTooLarge') });
@@ -237,6 +239,32 @@ export default function NewReportScreen() {
       }
     } finally {
       setSending(false);
+    }
+  };
+
+  /** The server's reason for refusing the report, in the user's language. */
+  const rejectText = (reason: ReportRejectReason): string => {
+    switch (reason) {
+      case 'gps':
+        return t('form.server.gps');
+      case 'outside':
+        return t('form.block.outside');
+      case 'tooFarStop':
+        return t('form.server.tooFarStop', { max: distanceText(REPORT_QUEUE_MAX_M / 1000) });
+      case 'tooFarBus':
+        return t('form.server.tooFarBus', { max: distanceText(REPORT_BUS_MAX_M / 1000) });
+      case 'busNoPosition':
+        return t('form.server.busNoPosition');
+      case 'busGone':
+        return t('form.server.busGone');
+      case 'stopGone':
+        return t('form.server.stopGone');
+      case 'photoType':
+        return t('form.photoType');
+      case 'photoTooLarge':
+        return t('form.photoTooLarge');
+      default:
+        return t('form.server.rejected');
     }
   };
 

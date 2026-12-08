@@ -32,17 +32,79 @@ export function classifyApiError(error: unknown): ApiErrorKind {
   return 'unknown';
 }
 
-/** The server's own message (Bahasa Indonesia) for validation errors, if there is one. */
-export function serverMessage(error: unknown): string | null {
-  const data = (error as ErrorLike | null)?.response?.data as
-    | { message?: unknown; data?: Record<string, { message?: unknown }> }
-    | undefined;
-  if (!data || typeof data !== 'object') return null;
-  if (data.data && typeof data.data === 'object') {
-    const fields = Object.values(data.data)
-      .map((detail) => (typeof detail?.message === 'string' ? detail.message : null))
-      .filter((m): m is string => Boolean(m));
-    if (fields.length > 0) return fields.join('\n');
+/**
+ * Why the server rejected a crowd report, from `data.reason.code` (pocketbase/pb_hooks/report_rules.js).
+ * The app shows its own text for each reason, so the message is in the user's language.
+ * `other` covers rules the form already checks, unknown codes and servers that send no code.
+ */
+export type ReportRejectReason =
+  | 'gps'
+  | 'outside'
+  | 'tooFarStop'
+  | 'tooFarBus'
+  | 'busNoPosition'
+  | 'busGone'
+  | 'stopGone'
+  | 'photoType'
+  | 'photoTooLarge'
+  | 'other';
+
+const REPORT_REJECT_REASONS: Record<string, ReportRejectReason> = {
+  gps_required: 'gps',
+  gps_incomplete: 'gps',
+  gps_invalid: 'gps',
+  outside_area: 'outside',
+  too_far_stop: 'tooFarStop',
+  too_far_bus: 'tooFarBus',
+  vehicle_no_position: 'busNoPosition',
+  vehicle_not_found: 'busGone',
+  stop_not_found: 'stopGone',
+  photo_type: 'photoType',
+  photo_invalid: 'photoType',
+  photo_too_large: 'photoTooLarge',
+};
+
+function responseData(error: unknown): Record<string, unknown> | null {
+  const data = (error as ErrorLike | null)?.response?.data;
+  return data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+}
+
+/** Field errors of a PocketBase 400 answer: `data: { field: { code, message } }`. */
+function fieldCodes(error: unknown): Record<string, string> {
+  const fields = responseData(error)?.data;
+  if (!fields || typeof fields !== 'object') return {};
+  const codes: Record<string, string> = {};
+  for (const [name, detail] of Object.entries(fields as Record<string, unknown>)) {
+    const code = (detail as { code?: unknown } | null)?.code;
+    if (typeof code === 'string') codes[name] = code;
   }
-  return typeof data.message === 'string' && data.message ? data.message : null;
+  return codes;
+}
+
+export function reportRejectReason(error: unknown): ReportRejectReason {
+  const code = fieldCodes(error).reason;
+  return (code && REPORT_REJECT_REASONS[code]) || 'other';
+}
+
+export type SignUpField = 'name' | 'email' | 'password' | 'passwordConfirm';
+export type SignUpProblem = 'emailTaken' | 'email' | 'passwordShort' | 'passwordMismatch' | 'required' | 'invalid';
+
+/**
+ * Sign-up field errors from the account service (PocketBase), as problems the app words itself.
+ * PocketBase sends English messages, so only the codes are used.
+ */
+export function signUpProblems(error: unknown): Partial<Record<SignUpField, SignUpProblem>> {
+  const problems: Partial<Record<SignUpField, SignUpProblem>> = {};
+  const fields: SignUpField[] = ['name', 'email', 'password', 'passwordConfirm'];
+  for (const [name, code] of Object.entries(fieldCodes(error))) {
+    if (!fields.includes(name as SignUpField)) continue;
+    const field = name as SignUpField;
+    if (code === 'validation_required') problems[field] = 'required';
+    else if (code === 'validation_not_unique' && field === 'email') problems[field] = 'emailTaken';
+    else if (field === 'email' && code.includes('email')) problems[field] = 'email';
+    else if (field === 'password' && /length|min_text|too_short/.test(code)) problems[field] = 'passwordShort';
+    else if (field === 'passwordConfirm' && code.includes('mismatch')) problems[field] = 'passwordMismatch';
+    else problems[field] = 'invalid';
+  }
+  return problems;
 }
