@@ -1,6 +1,6 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FlatList, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { FlatList, Image, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DividerRow } from '../../src/components/Rows';
 import { useAuth } from '../../src/context/AuthContext';
@@ -11,8 +11,9 @@ import { dataAgeSec } from '../../src/logic/dataAge';
 import { ApiErrorKind, classifyApiError } from '../../src/logic/errors';
 import { noBreakHyphens } from '../../src/logic/format';
 import { hasGps } from '../../src/logic/reports';
+import { filterReports } from '../../src/logic/search';
 import { nearestStops } from '../../src/logic/stops';
-import { getCrowdReports } from '../../src/services/transitService';
+import { getCrowdReports, reportPhotoSource } from '../../src/services/transitService';
 import { reportReturn, reportSent } from '../../src/state/reportFlow';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { radius, spacing, TOUCH } from '../../src/theme/tokens';
@@ -21,6 +22,7 @@ import { Button } from '../../src/ui/Button';
 import { useCrowdColors } from '../../src/ui/CrowdChip';
 import { ageText } from '../../src/ui/LiveStatus';
 import { PlateChip } from '../../src/ui/Plate';
+import { SearchField } from '../../src/ui/SearchField';
 import { Sheet } from '../../src/ui/Sheet';
 import { Skeleton } from '../../src/ui/Skeleton';
 import { Snackbar } from '../../src/ui/Snackbar';
@@ -51,6 +53,8 @@ export default function ReportsScreen() {
   const [state, setState] = useState<LoadState>('loading');
   const [errorKind, setErrorKind] = useState<ApiErrorKind | null>(null);
   const [filter, setFilter] = useState<Filter>('all');
+  const [query, setQuery] = useState('');
+  const live = useLiveData();
   const [refreshing, setRefreshing] = useState(false);
   const [gateOpen, setGateOpen] = useState(false);
   const [justSent, setJustSent] = useState<string | null>(null);
@@ -83,14 +87,20 @@ export default function ReportsScreen() {
         setJustSent(report.id);
         setSnack(t('reports.sent'));
         setFilter('all');
+        setQuery('');
       }),
     [t]
   );
 
-  const visible = useMemo(
-    () => (filter === 'all' ? reports : reports.filter((r) => r.report_type === filter)),
-    [reports, filter]
-  );
+  const corridorById = useMemo(() => new Map(live.corridors.map((k) => [k.id, k])), [live.corridors]);
+  // Searches the loaded page of reports (the newest REPORTS_PAGE_SIZE), not the whole history.
+  const visible = useMemo(() => {
+    const typed = filter === 'all' ? reports : reports.filter((r) => r.report_type === filter);
+    // A report with GPS but no stop is listed as "Dekat <stop>", so search finds it by that name too.
+    const nearStopName = (r: CrowdReport) =>
+      hasGps(r) ? nearestStops(live.stops, { latitude: r.latitude!, longitude: r.longitude! }, 1)[0]?.stop.name : undefined;
+    return filterReports(typed, query, corridorById, nearStopName);
+  }, [reports, filter, query, corridorById, live.stops]);
   const offline = state === 'error' && errorKind === 'offline';
 
   const onReport = () => {
@@ -115,7 +125,15 @@ export default function ReportsScreen() {
       </View>
 
       {state === 'ready' && reports.length > 0 ? (
-        <View>
+        <View style={styles.tools}>
+          <View style={styles.search}>
+            <SearchField
+              value={query}
+              onChangeText={setQuery}
+              label={t('reports.searchLabel')}
+              placeholder={t('reports.searchPlaceholder')}
+            />
+          </View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
             {FILTERS.map((f) => {
               const selected = filter === f;
@@ -176,7 +194,12 @@ export default function ReportsScreen() {
               <T variant="secondary" color="text2" tabular>{t('reports.count', { n: visible.length })}</T>
             </View>
           }
-          ListEmptyComponent={<T variant="secondary" color="text2">{t('reports.emptyFilter')}</T>}
+          keyboardShouldPersistTaps="handled"
+          ListEmptyComponent={
+            <T variant="secondary" color="text2">
+              {query.trim() ? t('reports.noMatch', { query: query.trim() }) : t('reports.emptyFilter')}
+            </T>
+          }
           renderItem={({ item, index }) => (
             <ReportRow report={item} last={index === visible.length - 1} highlight={item.id === justSent} />
           )}
@@ -202,6 +225,26 @@ export default function ReportsScreen() {
         />
       </Sheet>
     </View>
+  );
+}
+
+/** Thumbnail of the report photo: grey box while loading, a short line of text if it fails. */
+function ReportPhoto({ report }: { report: CrowdReport }) {
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const [failed, setFailed] = useState(false);
+  const source = reportPhotoSource(report, true);
+  if (!source) return null;
+  if (failed) return <T variant="secondary" color="text2">{t('reports.photoError')}</T>;
+  return (
+    <Image
+      source={source}
+      onError={() => setFailed(true)}
+      resizeMode="cover"
+      accessibilityLabel={t('reports.photoA11y')}
+      accessibilityIgnoresInvertColors
+      style={[styles.photo, { backgroundColor: c.line }]}
+    />
   );
 }
 
@@ -264,6 +307,7 @@ function ReportRow({ report, last, highlight }: { report: CrowdReport; last: boo
               <T variant="secondary" color="text2">{t('map.toward', { toward: noBreakHyphens(vehicle.toward) })}</T>
             ) : null}
             {note ? <T variant="secondary">{note}</T> : null}
+            <ReportPhoto report={report} />
             <T variant="label" color="text2" style={styles.by}>
               {t('reports.by', { age, name: report.reporter_name?.trim() || t('reports.anonymous') })}
             </T>
@@ -309,6 +353,9 @@ function ListSkeleton() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   head: { paddingHorizontal: spacing.lg, paddingTop: spacing.lg, paddingBottom: spacing.sm, gap: spacing.xs },
+  photo: { width: '100%', maxWidth: 320, aspectRatio: 4 / 3, borderRadius: radius.sm },
+  tools: { gap: spacing.xs },
+  search: { paddingHorizontal: spacing.lg },
   chips: { paddingHorizontal: spacing.lg, gap: spacing.sm },
   chipTouch: { minHeight: TOUCH, justifyContent: 'center' },
   chip: { height: 36, paddingHorizontal: spacing.md, borderRadius: radius.pill, borderWidth: 1, justifyContent: 'center' },
