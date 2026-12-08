@@ -65,3 +65,9 @@ Newest first. Each entry: date, decision, reason, follow-up. Decisions about the
 
 - **Context:** a rejected report only carried an Indonesian `message`. The app supports Indonesian and English and should not show server text in the other language.
 - **Decision:** `validateReport` and `photoRejection` in `pocketbase/pb_hooks/report_rules.js` return `{ code, message }`. The hook answers `400` with the same `message` and `data.reason = { code, message }`. `reason` is a PocketBase `ValidationError`, because PocketBase replaces plain objects in `data` with `validation_invalid_value`. The codes are listed in `docs/openapi.yaml`. Clients that read only `message` see no change.
+
+## 2026-12-08: Buses off their route
+
+- **Context:** some buses report GPS positions 1.5 to 2 km from both lines of their corridor (for example K5 D 7571 LA near Kebon Kalapa), most likely on the way to or from the depot, or on a detour. The worker still gave them a next stop and an ETA, so they appeared in stop arrivals.
+- **Decision:** `telemetry_worker.py` compares each bus with the line of its own direction (`polyline` towards `destination`, `polyline_return` towards `origin`). More than `OFF_ROUTE_KM` 0.3 km away sets the new `vehicles.off_route` field to true and leaves `next_stop` and the ETA empty, so the arrivals endpoint skips the bus. An unknown direction or a corridor without a line never counts as off route. Rule in `transit_logic.is_off_route`, unit tested.
+- **Deploy:** run `python3 backend/update_schema_and_seed.py` so the field exists, then restart `telemetry-worker`.

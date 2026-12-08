@@ -13,6 +13,9 @@ RAIN_SPEED_KMH = 15.0        # same, when it rains in Bandung
 STOPPED_SPEED_KMH = 5.0      # GPS speeds below this count as "near zero"
 MIN_ETA_MIN = 1
 MAX_ETA_MIN = 30
+# A bus farther than this from the line of its own direction is off its route (to or from
+# the depot, a detour). Same value as OFF_ROUTE_M in mobile/src/config/constants.ts.
+OFF_ROUTE_KM = 0.3
 
 
 def haversine_km(lat1, lon1, lat2, lon2):
@@ -138,3 +141,12 @@ def route_points_toward(routes, toward):
             return str(route.get("points") or "")
     return ""
 
+
+def is_off_route(lat, lon, line, max_km=OFF_ROUTE_KM):
+    """True when the bus is more than `max_km` from `line` ([(lat, lon), ...], its own direction).
+
+    An empty line (direction unknown, or no line synced yet) never counts as off route,
+    because there is nothing to compare with.
+    """
+    distance = distance_to_line_km(lat, lon, line)
+    return distance is not None and distance > max_km
