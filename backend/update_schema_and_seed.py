@@ -147,7 +147,10 @@ def main():
                 "maxSelect": 1,
                 "values": ["Bus Kota", "KRL", "Angkot"],
                 "required": False,
-            }
+            },
+            # Route line back from destination to origin (polyline is origin to destination).
+            # Encoded polyline, same format as polyline. Filled by sync_mjt_bandung.py.
+            {"name": "polyline_return", "type": "text", "required": False},
         ],
     )
 
@@ -204,6 +207,8 @@ def main():
             {"name": "longitude", "type": "number", "required": False},
             {"name": "trust_score", "type": "number", "required": False},
             {"name": "created", "type": "autodate", "onCreate": True, "onUpdate": False},
+            # Set by the app when the phone reports a mock (fake) location. Lowers trust_score.
+            {"name": "location_mocked", "type": "bool", "required": False},
             # Optional photo evidence. PocketBase checks the real content type, not the file name.
             {
                 "name": "photo",
