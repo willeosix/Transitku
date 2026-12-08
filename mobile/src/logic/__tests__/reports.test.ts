@@ -1,4 +1,4 @@
-import { buildReportBody, hasGps, isValidReport, validateReport } from '../reports';
+import { buildReportBody, hasGps, isListOnlyReport, isValidReport, reportBlock, validateReport } from '../reports';
 
 describe('hasGps', () => {
   it('treats 0,0 as a report without GPS', () => {
@@ -46,5 +46,48 @@ describe('buildReportBody', () => {
   it('sends vehicle, stop and both coordinates when present', () => {
     const body = buildReportBody({ report_type: 'FULL', reported_status: 'RED', reporter_name: 'R', note: '', vehicle: 'v', stop: 's', latitude: -6.9, longitude: 107.6 });
     expect(body).toMatchObject({ vehicle: 'v', stop: 's', latitude: -6.9, longitude: 107.6 });
+  });
+});
+
+describe('reportBlock', () => {
+  const stopAt = { latitude: -6.9213, longitude: 107.607 };
+  const near = { latitude: -6.9215, longitude: 107.607 };
+  const far = { latitude: -6.93, longitude: 107.607 };
+
+  it('needs a position inside Bandung for every type', () => {
+    expect(reportBlock('TRAFFIC', null, null)).toEqual({ kind: 'noGps' });
+    expect(reportBlock('TRAFFIC', { latitude: -6.2, longitude: 106.8 }, null)).toEqual({ kind: 'outside' });
+    expect(reportBlock('TRAFFIC', far, stopAt)).toBeNull();
+  });
+
+  it('allows a queue report only near the stop', () => {
+    expect(reportBlock('QUEUE', near, stopAt)).toBeNull();
+    expect(reportBlock('QUEUE', far, stopAt)).toMatchObject({ kind: 'tooFar', target: 'stop', maxMeters: 150 });
+  });
+
+  it('allows a full-bus report only near the bus', () => {
+    expect(reportBlock('FULL', near, stopAt)).toBeNull();
+    expect(reportBlock('FULL', far, stopAt)).toMatchObject({ kind: 'tooFar', target: 'bus', maxMeters: 500 });
+  });
+
+  it('blocks a position whose accuracy is too rough, but allows unknown accuracy', () => {
+    expect(reportBlock('TRAFFIC', near, null, 250)).toEqual({ kind: 'inaccurate', meters: 250 });
+    expect(reportBlock('TRAFFIC', near, null, 40)).toBeNull();
+    expect(reportBlock('TRAFFIC', near, null, null)).toBeNull();
+  });
+
+  it('marks a full-bus report between 300 and 500 m as listed only', () => {
+    // About 0.0036 degrees of latitude is 400 m.
+    const at400 = { latitude: stopAt.latitude - 0.0036, longitude: stopAt.longitude };
+    expect(isListOnlyReport('FULL', at400, stopAt)).toBe(true);
+    expect(isListOnlyReport('FULL', near, stopAt)).toBe(false);
+    expect(isListOnlyReport('FULL', far, stopAt)).toBe(false);
+    expect(isListOnlyReport('QUEUE', at400, stopAt)).toBe(false);
+  });
+
+  it('sends the mock-location flag only when it is set', () => {
+    const base = { report_type: 'TRAFFIC' as const, reported_status: 'RED' as const, reporter_name: '', note: '' };
+    expect(buildReportBody({ ...base, location_mocked: true }).location_mocked).toBe(true);
+    expect('location_mocked' in buildReportBody(base)).toBe(false);
   });
 });

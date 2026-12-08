@@ -8,6 +8,8 @@ export interface ReportDraft {
   stopId: string | null;
   note: string;
   reporterName: string;
+  /** Local file of the prepared photo, if any. */
+  photoUri: string | null;
 }
 
 let draft: ReportDraft | null = null;

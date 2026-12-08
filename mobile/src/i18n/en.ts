@@ -331,6 +331,4 @@ export const en: Record<StringKey, string> = {
 
   'notFound.title': 'Page not found',
   'notFound.action': 'Back to Home',
-  'form.gpsOut': 'Location outside Kota Bandung attached',
-  'form.gpsOff': 'Location not sent. The report is marked No GPS.',
 };

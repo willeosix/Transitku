@@ -1,5 +1,54 @@
-import { REPORTER_NAME_MAX, REPORT_NOTE_MAX } from '../config/constants';
+import {
+  REPORTER_NAME_MAX,
+  REPORT_BUS_MAX_M,
+  REPORT_BUS_TRUSTED_M,
+  REPORT_GPS_ACCURACY_MAX_M,
+  REPORT_NOTE_MAX,
+  REPORT_QUEUE_MAX_M,
+} from '../config/constants';
 import { CreateCrowdReportPayload, CrowdReport, ReportType } from '../types/transit';
+import { distanceKm, isWithinBandung, LatLng } from './geo';
+
+/** Why a report cannot be sent from where the user is. The server checks the same rules. */
+export type ReportBlock =
+  | { kind: 'noGps' }
+  | { kind: 'outside' }
+  | { kind: 'inaccurate'; meters: number }
+  | { kind: 'tooFar'; target: 'stop' | 'bus'; meters: number; maxMeters: number };
+
+/**
+ * Every report needs the user's position inside Bandung. A queue report must come from near the
+ * stop, a full-bus report from near the bus. A traffic report is about the user's own position.
+ * `target` is the chosen stop (QUEUE) or bus (FULL); null when none is chosen yet.
+ * `accuracyM` is the GPS accuracy radius; a rough fix cannot prove where the user is.
+ * Unknown accuracy (null) is allowed, because some devices do not report it.
+ */
+export function reportBlock(
+  type: ReportType,
+  gps: LatLng | null,
+  target: LatLng | null,
+  accuracyM: number | null = null
+): ReportBlock | null {
+  if (!gps) return { kind: 'noGps' };
+  if (!isWithinBandung(gps)) return { kind: 'outside' };
+  if (accuracyM !== null && accuracyM > REPORT_GPS_ACCURACY_MAX_M) {
+    return { kind: 'inaccurate', meters: Math.round(accuracyM) };
+  }
+  if (!target || type === 'TRAFFIC') return null;
+  const maxMeters = type === 'QUEUE' ? REPORT_QUEUE_MAX_M : REPORT_BUS_MAX_M;
+  const meters = Math.round(distanceKm(gps, target) * 1000);
+  return meters > maxMeters ? { kind: 'tooFar', target: type === 'QUEUE' ? 'stop' : 'bus', meters, maxMeters } : null;
+}
+
+/**
+ * True when a full-bus report is allowed but too far from the bus to change live status
+ * (the server gives it a trust score below REPORT_MIN_TRUST). The form says so before sending.
+ */
+export function isListOnlyReport(type: ReportType, gps: LatLng | null, target: LatLng | null): boolean {
+  if (type !== 'FULL' || !gps || !target) return false;
+  const meters = distanceKm(gps, target) * 1000;
+  return meters > REPORT_BUS_TRUSTED_M && meters <= REPORT_BUS_MAX_M;
+}
 
 /** The server stores a report without GPS as latitude 0 and longitude 0. */
 export function hasGps(report: Pick<CrowdReport, 'latitude' | 'longitude'>): boolean {
@@ -41,8 +90,8 @@ export function isValidReport(payload: Partial<CreateCrowdReportPayload>): boole
 }
 
 /** Body sent to the server. `trust_score` and `is_verified` are set by the server and never sent. */
-export function buildReportBody(payload: CreateCrowdReportPayload): Record<string, string | number> {
-  const body: Record<string, string | number> = {
+export function buildReportBody(payload: CreateCrowdReportPayload): Record<string, string | number | boolean> {
+  const body: Record<string, string | number | boolean> = {
     report_type: payload.report_type,
     reported_status: payload.reported_status,
     reporter_name: payload.reporter_name.trim(),
@@ -54,5 +103,6 @@ export function buildReportBody(payload: CreateCrowdReportPayload): Record<strin
     body.latitude = payload.latitude;
     body.longitude = payload.longitude;
   }
+  if (payload.location_mocked) body.location_mocked = true;
   return body;
 }

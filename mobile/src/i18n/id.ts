@@ -345,8 +345,6 @@ export const id = {
   // Not found
   'notFound.title': 'Halaman tidak ditemukan',
   'notFound.action': 'Kembali ke Beranda',
-  'form.gpsOut': 'Lokasi di luar Kota Bandung terlampir',
-  'form.gpsOff': 'Lokasi tidak dikirim. Laporan ditandai Tanpa GPS.',
 } as const;
 
 export type StringKey = keyof typeof id;

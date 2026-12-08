@@ -15,6 +15,10 @@ interface LocationValue {
   canAskAgain: boolean;
   fix: FixState;
   position: LatLng | null;
+  /** Android says the position comes from a mock location app. Sent with reports; the server lowers their trust. */
+  mocked: boolean;
+  /** Accuracy radius of `position` in meters; null when the device does not say. */
+  accuracyM: number | null;
   inBandung: boolean;
   /** Shows the system prompt, or opens the phone settings when the prompt can no longer appear. */
   requestPermission: () => Promise<void>;
@@ -28,6 +32,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
   const [canAskAgain, setCanAskAgain] = useState(true);
   const [fix, setFix] = useState<FixState>('idle');
   const [position, setPosition] = useState<LatLng | null>(null);
+  const [mocked, setMocked] = useState(false);
+  const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const permissionRef = useRef<PermissionState>('unknown');
 
   // Android asks once to turn on improved accuracy. After the user declines, ask the GPS directly
@@ -52,6 +58,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         });
       }
       setPosition({ latitude: current.coords.latitude, longitude: current.coords.longitude });
+      setMocked(current.mocked === true);
+      setAccuracyM(current.coords.accuracy ?? null);
       setFix('found');
     } catch {
       // A fresh fix can fail indoors or when the phone's location settings are declined; a recent known
@@ -60,6 +68,8 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
         const last = await Location.getLastKnownPositionAsync();
         if (last) {
           setPosition({ latitude: last.coords.latitude, longitude: last.coords.longitude });
+          setMocked(last.mocked === true);
+          setAccuracyM(last.coords.accuracy ?? null);
           setFix('found');
           return;
         }
@@ -117,11 +127,13 @@ export function LocationProvider({ children }: { children: React.ReactNode }) {
       canAskAgain,
       fix,
       position,
+      mocked,
+      accuracyM,
       inBandung: position ? isWithinBandung(position) : true,
       requestPermission,
       refreshPosition,
     }),
-    [permission, canAskAgain, fix, position, requestPermission, refreshPosition]
+    [permission, canAskAgain, fix, position, mocked, accuracyM, requestPermission, refreshPosition]
   );
 
   return <LocationContext.Provider value={value}>{children}</LocationContext.Provider>;

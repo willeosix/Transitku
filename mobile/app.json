@@ -48,7 +48,15 @@
           "backgroundColor": "#FAFAFA"
         }
       ],
-      "expo-localization"
+      "expo-localization",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "TransitKu membuka galeri hanya saat kamu memilih foto untuk laporan.",
+          "cameraPermission": "TransitKu memakai kamera hanya saat kamu memotret kondisi untuk laporan.",
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true
