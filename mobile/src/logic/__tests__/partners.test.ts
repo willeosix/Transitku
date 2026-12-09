@@ -12,6 +12,7 @@ import {
   formatRating,
   hasStory,
   mapAll,
+  linkHost,
   mergePartnerSpots,
   mjtStops,
   nearbySpotsForStop,
@@ -22,6 +23,8 @@ import {
   spotDisplayName,
   spotFromJejakBandung,
   spotFromLokaCerita,
+  spotDescription,
+  spotFunFact,
   spotSearchResults,
   spotsAlongCorridor,
   walkMinutes,
@@ -78,6 +81,41 @@ describe('spotFromLokaCerita', () => {
     const spot = spotFromLokaCerita({ id: 'aula-barat-itb', nameId: 'Aula Barat ITB', nameEn: 'ITB West Hall', category: 'history', latitude: -6.89, longitude: 107.61, radiusM: 150 })!;
     expect(spot).toMatchObject({ source: 'lokacerita', nameId: 'Aula Barat ITB', nameEn: 'ITB West Hall', category: 'sejarah', geofenceRadiusM: 150 });
   });
+  const v2 = {
+    id: 'gedung-sate',
+    nameId: 'Gedung Sate',
+    nameEn: 'Gedung Sate',
+    descriptionId: 'Landmark di Jalan Diponegoro.',
+    descriptionEn: 'A landmark on Jalan Diponegoro.',
+    funFactId: 'Enam butir di puncaknya melambangkan enam juta gulden.',
+    funFactEn: 'The six pieces on the rooftop stand for six million guilders.',
+    funFactSourceUrl: 'https://fbm.isbi.ac.id/gedung-sate/',
+    category: 'history',
+    latitude: -6.902459,
+    longitude: 107.61873,
+    radiusM: 250,
+  };
+  it('maps the descriptions, fun facts and source link of the v2 API', () => {
+    expect(spotFromLokaCerita(v2)).toMatchObject({
+      descriptionId: v2.descriptionId,
+      descriptionEn: v2.descriptionEn,
+      funFactId: v2.funFactId,
+      funFactEn: v2.funFactEn,
+      funFactSourceUrl: v2.funFactSourceUrl,
+      geofenceRadiusM: 250,
+    });
+  });
+  it('drops a fact source that is not an http or https link', () => {
+    for (const bad of ['javascript:alert(1)', 'intent://x', 'file:///etc/hosts', 'https://', 'fbm.isbi.ac.id']) {
+      expect(spotFromLokaCerita({ ...v2, funFactSourceUrl: bad })!.funFactSourceUrl).toBeUndefined();
+    }
+    expect(spotFromLokaCerita({ ...v2, funFactSourceUrl: 'http://museum.kemenbud.go.id/x' })!.funFactSourceUrl).toBe('http://museum.kemenbud.go.id/x');
+  });
+  it('treats null texts as missing', () => {
+    const spot = spotFromLokaCerita({ ...v2, funFactId: null, funFactEn: null, funFactSourceUrl: null })!;
+    expect(spot.funFactId).toBeUndefined();
+    expect(spotFunFact(spot, 'id')).toBeNull();
+  });
 });
 
 describe('mapAll', () => {
@@ -95,20 +133,43 @@ describe('reviewFromJejakBandung', () => {
 });
 
 describe('mergePartnerSpots', () => {
-  it('attaches a story point inside its own radius to the place and does not list it again', () => {
-    const merged = mergePartnerSpots([place('kaa', 0)], [point('merdeka', 64)]);
+  const r250 = { geofenceRadiusM: 250 };
+  it('attaches a story point with the same name inside its radius and does not list it again', () => {
+    const merged = mergePartnerSpots([place('Gedung Sate', 0)], [point('Gedung Sate', 41, r250)]);
     expect(merged).toHaveLength(1);
-    expect(merged[0].story).toMatchObject({ id: 'merdeka', nameEn: 'merdeka EN', radiusM: 100 });
+    expect(merged[0].story).toMatchObject({ id: 'Gedung Sate', nameEn: 'Gedung Sate EN', radiusM: 250 });
     expect(hasStory(merged[0])).toBe(true);
   });
-  it('keeps a story point outside its radius as its own spot', () => {
-    const merged = mergePartnerSpots([place('kaa', 0)], [point('titik-nol', 155)]);
-    expect(merged.map((s) => s.id)).toEqual(['kaa', 'titik-nol']);
+  it('matches names without case, accents or punctuation, and by the English name', () => {
+    expect(mergePartnerSpots([place('Saung Angklung Udjo', 0)], [point('saung-angklung udjo', 103, r250)])[0].story).toBeDefined();
+    expect(mergePartnerSpots([place('Museum Geologi', 0)], [point('x', 11, { ...r250, nameId: 'Museum Géologi' })])[0].story).toBeDefined();
+    expect(mergePartnerSpots([place('Titik Nol', 0)], [point('km-0', 20, { ...r250, nameId: 'Kilometer Nol', nameEn: 'Titik Nol' })])[0].story).toBeDefined();
+  });
+  it('keeps nearby places with different names apart, even inside the story radius', () => {
+    const merged = mergePartnerSpots([place('Museum Konferensi Asia Afrika', 0)], [point('Gedung Merdeka', 64, r250), point('Museum Pos Indonesia', 120, r250)]);
+    expect(merged.map((s) => s.id)).toEqual(['Museum Konferensi Asia Afrika', 'Gedung Merdeka', 'Museum Pos Indonesia']);
     expect(merged[0].story).toBeUndefined();
   });
+  it('keeps a same-name point outside its radius as its own spot', () => {
+    const merged = mergePartnerSpots([place('Gedung Sate', 0)], [point('Gedung Sate', 300, r250)]);
+    expect(merged).toHaveLength(2);
+  });
+  it('carries the story texts into the merged place', () => {
+    const merged = mergePartnerSpots([place('KAA', 0)], [point('KAA', 27, { descriptionEn: 'Hall', funFactId: 'Fakta', funFactSourceUrl: 'https://a.id' })]);
+    expect(merged[0].story).toMatchObject({ descriptionEn: 'Hall', funFactId: 'Fakta', funFactSourceUrl: 'https://a.id' });
+  });
+  it('pairs the closest point and place first, whatever the input order', () => {
+    // Point "x" is 50 m from place A and 70 m from B; point "y" is 10 m from A. All share one name.
+    const same = { nameId: 'Museum', nameEn: 'Museum' };
+    const places = [place('A', 0, same), place('B', 120, same)];
+    const merged = mergePartnerSpots(places, [point('x', 50, same), point('y', -10, same)]);
+    expect(merged.find((s) => s.id === 'A')!.story?.id).toBe('y');
+    expect(merged.find((s) => s.id === 'B')!.story?.id).toBe('x');
+  });
   it('gives each place at most one story point and does not change the input', () => {
-    const places = [place('kaa', 0)];
-    const merged = mergePartnerSpots(places, [point('a', 20), point('b', 30)]);
+    const same = { nameId: 'Museum', nameEn: 'Museum' };
+    const places = [place('kaa', 0, same)];
+    const merged = mergePartnerSpots(places, [point('a', 20, same), point('b', 30, same)]);
     expect(merged.map((s) => s.id)).toEqual(['kaa', 'b']);
     expect(places[0].story).toBeUndefined();
   });
@@ -192,12 +253,12 @@ describe('mjtStops and nearestStopForSpot', () => {
 describe('filterPartnerSpots', () => {
   const spots = mergePartnerSpots(
     [place('kaa', 0, { nameId: 'Museum Konferensi Asia Afrika', nameEn: 'Museum Konferensi Asia Afrika', area: 'Braga' }), place('sate', 5000, { nameId: 'Gedung Sate', nameEn: 'Gedung Sate' })],
-    [point('merdeka', 64, { nameId: 'Gedung Merdeka', nameEn: 'Merdeka Building' }), point('itb', 9000, { nameId: 'Aula Barat ITB', nameEn: 'ITB West Hall' })]
+    [point('kaa-lc', 27, { nameId: 'Museum Konferensi Asia Afrika', nameEn: 'Asian-African Conference Museum' }), point('itb', 9000, { nameId: 'Aula Barat ITB', nameEn: 'ITB West Hall' })]
   );
   it('finds places in either language, also by the merged story point names', () => {
-    expect(filterPartnerSpots(spots, 'gedung').map((s) => s.id)).toEqual(['kaa', 'sate']);
+    expect(filterPartnerSpots(spots, 'gedung').map((s) => s.id)).toEqual(['sate']);
     expect(filterPartnerSpots(spots, 'west hall').map((s) => s.id)).toEqual(['itb']);
-    expect(filterPartnerSpots(spots, 'merdeka building').map((s) => s.id)).toEqual(['kaa']);
+    expect(filterPartnerSpots(spots, 'conference museum').map((s) => s.id)).toEqual(['kaa']);
     expect(filterPartnerSpots(spots, 'braga').map((s) => s.id)).toEqual(['kaa']);
   });
   it('finds nothing for an empty query', () => {
@@ -278,7 +339,7 @@ describe('spotSearchResults', () => {
 
 describe('pinShape', () => {
   it('is round for a place, square for a story point and a pill for both merged', () => {
-    const merged = mergePartnerSpots([place('KAA', 0)], [point('Gedung Merdeka', 60)]);
+    const merged = mergePartnerSpots([place('KAA', 0)], [point('KAA', 27)]);
     expect(pinShape(place('Braga', 0))).toBe('round');
     expect(pinShape(point('Aula Barat', 0))).toBe('square');
     expect(pinShape(merged[0])).toBe('pill');
@@ -289,5 +350,31 @@ describe('byRating', () => {
   it('puts unrated places last and sorts ties by name', () => {
     const spots = [place('Taman', 0), place('Museum', 0, { ratingScore: 4.4 }), place('Alun', 0), place('Braga', 0, { ratingScore: 4.4 })];
     expect(byRating(spots).map((s) => s.id)).toEqual(['Braga', 'Museum', 'Alun', 'Taman']);
+  });
+});
+
+describe('spotDescription and spotFunFact', () => {
+  const lc = point('gedung-sate', 0, { descriptionId: 'Deskripsi', descriptionEn: 'Description', funFactId: 'Fakta', funFactEn: 'Fact', funFactSourceUrl: 'https://fbm.isbi.ac.id/x' });
+  it('picks the app language for a story point and falls back to the other language', () => {
+    expect(spotDescription(lc, 'en')).toBe('Description');
+    expect(spotDescription(lc, 'id')).toBe('Deskripsi');
+    expect(spotDescription({ ...lc, descriptionEn: undefined }, 'en')).toBe('Deskripsi');
+    expect(spotFunFact(lc, 'en')).toEqual({ text: 'Fact', sourceUrl: 'https://fbm.isbi.ac.id/x' });
+    expect(spotFunFact(lc, 'id')!.text).toBe('Fakta');
+  });
+  it('reads the fact of the story joined to a place, and keeps the place description', () => {
+    const [merged] = mergePartnerSpots([place('gedung-sate', 0, { description: 'Dari JejakBandung' })], [lc]);
+    expect(spotFunFact(merged, 'en')).toEqual({ text: 'Fact', sourceUrl: 'https://fbm.isbi.ac.id/x' });
+    expect(spotDescription(merged, 'en')).toBe('Dari JejakBandung');
+    const [bare] = mergePartnerSpots([place('gedung-sate', 0)], [lc]);
+    expect(spotDescription(bare, 'en')).toBe('Description');
+  });
+  it('returns null for a place without a story and for a point without a fact', () => {
+    expect(spotFunFact(place('a', 0), 'id')).toBeNull();
+    expect(spotFunFact(point('km-0', 0, { descriptionId: 'Titik nol' }), 'id')).toBeNull();
+  });
+  it('names the host of a source link without www', () => {
+    expect(linkHost('https://www.museum.kemenbud.go.id/a?b=1')).toBe('museum.kemenbud.go.id');
+    expect(linkHost('http://fbm.isbi.ac.id:8080/x')).toBe('fbm.isbi.ac.id');
   });
 });

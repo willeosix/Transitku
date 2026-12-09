@@ -115,7 +115,18 @@ export function spotFromLokaCerita(raw: RawLcLocation): PartnerSpot | null {
     latitude,
     longitude,
     geofenceRadiusM: num(raw.radiusM),
+    descriptionId: str(raw.descriptionId),
+    descriptionEn: str(raw.descriptionEn),
+    funFactId: str(raw.funFactId),
+    funFactEn: str(raw.funFactEn),
+    funFactSourceUrl: httpUrl(raw.funFactSourceUrl),
   };
+}
+
+/** A web link the app may open: http or https only (no javascript:, intent: or file: links). */
+function httpUrl(v: unknown): string | undefined {
+  const s = str(v);
+  return s && /^https?:\/\/[^\s/$.?#][^\s]*$/i.test(s) ? s : undefined;
 }
 
 export function reviewFromJejakBandung(raw: RawJbReview): PartnerReview | null {
@@ -156,32 +167,57 @@ function storyOf(spot: PartnerSpot): PartnerStory {
     latitude: spot.latitude,
     longitude: spot.longitude,
     radiusM: spot.geofenceRadiusM ?? 0,
+    descriptionId: spot.descriptionId,
+    descriptionEn: spot.descriptionEn,
+    funFactId: spot.funFactId,
+    funFactEn: spot.funFactEn,
+    funFactSourceUrl: spot.funFactSourceUrl,
   };
 }
 
 const metresBetween = (a: LatLng, b: LatLng) => distanceKm(a, b) * 1000;
 
+/** Name for comparing places: no case, accents or punctuation ("Saung Angklung Udjo" = "saung-angklung udjo"). */
+function nameKey(name: string): string {
+  return name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const sameName = (place: PartnerSpot, point: PartnerSpot) => {
+  const key = nameKey(place.nameId);
+  return key === nameKey(point.nameId) || key === nameKey(point.nameEn);
+};
+
 /**
- * A LokaCerita point that lies within its own story radius of a JejakBandung place is the same
- * place (Gedung Merdeka and Museum Konferensi Asia Afrika, 64 m apart, radius 100 m). It is
- * attached to the nearest such place as `story` and not listed on its own. Each place takes at
- * most one story point; the others stay separate spots.
+ * A LokaCerita point with the same name as a JejakBandung place, within its own story radius, is the
+ * same place: it is attached to that place as `story` and not listed on its own. Nearby places with
+ * different names stay separate spots even when they are close (Gedung Merdeka and Museum Konferensi
+ * Asia Afrika, 64 m apart). Decided by Nicholas, 2026-12-09.
+ * Closest pairs are joined first and each place takes at most one story point.
  */
 export function mergePartnerSpots(places: readonly PartnerSpot[], points: readonly PartnerSpot[]): PartnerSpot[] {
   const merged = places.map((p) => ({ ...p }));
-  const alone: PartnerSpot[] = [];
+  const pairs: { place: PartnerSpot; point: PartnerSpot; m: number }[] = [];
   for (const point of points) {
     const radius = point.geofenceRadiusM ?? 0;
-    let best: { place: PartnerSpot; m: number } | null = null;
     for (const place of merged) {
-      if (place.story) continue;
+      if (!sameName(place, point)) continue;
       const m = metresBetween(point, place);
-      if (m <= radius && (!best || m < best.m)) best = { place, m };
+      if (m <= radius) pairs.push({ place, point, m });
     }
-    if (best) best.place.story = storyOf(point);
-    else alone.push(point);
   }
-  return [...merged, ...alone];
+  pairs.sort((a, b) => a.m - b.m);
+  const joined = new Set<PartnerSpot>();
+  for (const { place, point } of pairs) {
+    if (place.story || joined.has(point)) continue;
+    place.story = storyOf(point);
+    joined.add(point);
+  }
+  return [...merged, ...points.filter((p) => !joined.has(p))];
 }
 
 // ---------- queries used by the screens ----------
@@ -195,6 +231,37 @@ export function spotDisplayName(spot: Pick<PartnerSpot, 'nameId' | 'nameEn'>, la
 }
 
 /** True when the spot has a LokaCerita story, on its own or merged into a place. */
+/** One language's text, falling back to the other when it is missing. */
+const pick = (lang: Language, idText?: string, enText?: string) => (lang === 'en' ? enText ?? idText : idText ?? enText);
+
+/**
+ * The short description to show. A LokaCerita point uses its own text in the app language.
+ * A JejakBandung place keeps its own (Indonesian) description, and uses the joined story's text only
+ * when it has none.
+ */
+export function spotDescription(spot: PartnerSpot, lang: Language): string | undefined {
+  if (spot.source === 'lokacerita') return pick(lang, spot.descriptionId, spot.descriptionEn);
+  return spot.description ?? (spot.story ? pick(lang, spot.story.descriptionId, spot.story.descriptionEn) : undefined);
+}
+
+export interface FunFact {
+  text: string;
+  sourceUrl?: string;
+}
+
+/** LokaCerita's fun fact for a story point or for the story joined to a place, or null when there is none. */
+export function spotFunFact(spot: PartnerSpot, lang: Language): FunFact | null {
+  const texts = spot.source === 'lokacerita' ? spot : spot.story;
+  const text = texts ? pick(lang, texts.funFactId, texts.funFactEn) : undefined;
+  return text ? { text, sourceUrl: texts?.funFactSourceUrl } : null;
+}
+
+/** Host name of a source link without "www.", to say where "Lihat sumber" leads. */
+export function linkHost(url: string): string {
+  const host = url.replace(/^https?:\/\//i, '').split(/[/?#:]/)[0];
+  return host.replace(/^www\./i, '');
+}
+
 export function hasStory(spot: PartnerSpot): boolean {
   return spot.source === 'lokacerita' || Boolean(spot.story);
 }

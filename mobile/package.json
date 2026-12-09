@@ -44,7 +44,8 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "test": "jest",
-    "mock:partners": "node scripts/partner-mock.js"
+    "mock:partners": "node scripts/partner-mock.js",
+    "mock:refresh": "node --env-file=.env.local scripts/partner-mock-refresh.js"
   },
   "private": true,
   "jest": {
