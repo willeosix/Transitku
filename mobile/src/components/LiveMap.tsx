@@ -190,6 +190,8 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
   const { c, scheme } = useTheme();
   const webRef = useRef<WebView>(null);
   const ready = useRef(false);
+  /** A centre asked for before the page was ready (e.g. opening Peta on a given stop); applied on ready. */
+  const pendingCenter = useRef<LatLng | null>(null);
   const html = useMemo(() => buildHtml(scheme === 'dark', svgData.halte[scheme], svgData['bus-atas'][scheme]), [scheme]);
   const corridorById = useMemo(() => new Map(corridors.map((k) => [k.id, k])), [corridors]);
   const lines = useMemo(() => routeLines(corridors), [corridors]);
@@ -275,9 +277,14 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
 
   useEffect(push, [payload]);
 
+  const center = (point: LatLng) =>
+    webRef.current?.injectJavaScript(`window.centerOn&&window.centerOn(${point.latitude},${point.longitude});true;`);
+
   useImperativeHandle(ref, () => ({
-    centerOn: (point) =>
-      webRef.current?.injectJavaScript(`window.centerOn&&window.centerOn(${point.latitude},${point.longitude});true;`),
+    centerOn: (point) => {
+      if (ready.current) center(point);
+      else pendingCenter.current = point;
+    },
   }));
 
   const onMessage = (event: WebViewMessageEvent) => {
@@ -286,6 +293,10 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
       if (msg.kind === 'ready') {
         ready.current = true;
         push();
+        if (pendingCenter.current) {
+          center(pendingCenter.current);
+          pendingCenter.current = null;
+        }
         return;
       }
       onSelect?.(msg.kind && msg.id ? { kind: msg.kind, id: msg.id } : null);

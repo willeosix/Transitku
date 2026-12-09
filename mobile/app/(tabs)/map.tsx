@@ -1,8 +1,9 @@
-import { useFocusEffect, useRouter } from 'expo-router';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Keyboard, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap, LiveMapHandle, MapSelection } from '../../src/components/LiveMap';
+import { PartnerNearbySection } from '../../src/components/PartnerNearby';
 import { BusRow, CorridorRow, DividerRow, RouteText, useHoursText } from '../../src/components/Rows';
 import { MAP_SHEET_COLLAPSED, MAP_SHEET_EXPANDED, NEXT_BUSES_COUNT, STOP_CLUSTER_RADIUS_M } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
@@ -60,6 +61,22 @@ export default function MapScreen() {
   }, []);
   const [snack, setSnack] = useState<string | null>(null);
   const hideSnack = useCallback(() => setSnack(null), []);
+
+  // Opened on a given stop (from a partner place sheet): centre on it and open its sheet.
+  const params = useLocalSearchParams<{ stop?: string }>();
+  const stopParam = typeof params.stop === 'string' ? params.stop : '';
+  useEffect(() => {
+    if (!stopParam) return;
+    const target = live.stops.find((s) => s.id === stopParam);
+    if (!target) return; // Waits for the stop list; runs again when it arrives.
+    Keyboard.dismiss();
+    setFocusId(null);
+    setQuery('');
+    select({ kind: 'stop', id: target.id });
+    mapRef.current?.centerOn(target);
+    // Clear the parameter so the same stop can be opened again later.
+    router.setParams({ stop: undefined });
+  }, [stopParam, live.stops, select, router]);
 
   const crowdOf = useBusCrowd();
   const levelOf = useCallback((v: Vehicle) => crowdOf(v).level, [crowdOf]);
@@ -444,6 +461,7 @@ function StopSheet({
           onSet(stop.name);
         }}
       />
+      <PartnerNearbySection stop={stop} headingVariant="bodyStrong" />
     </ScrollView>
   );
 }
