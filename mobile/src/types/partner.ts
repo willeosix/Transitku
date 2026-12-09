@@ -23,8 +23,17 @@ export type PartnerCategory =
   | 'legenda'
   | 'lainnya';
 
+/** LokaCerita's short texts (v2, 2026-12-09). Any of them can be missing; the fact source is an http(s) link. */
+export interface StoryTexts {
+  descriptionId?: string;
+  descriptionEn?: string;
+  funFactId?: string;
+  funFactEn?: string;
+  funFactSourceUrl?: string;
+}
+
 /** A LokaCerita story point. Its story and quiz open in the LokaCerita app inside `radiusM`. */
-export interface PartnerStory {
+export interface PartnerStory extends StoryTexts {
   id: string;
   nameId: string;
   nameEn: string;
@@ -35,7 +44,8 @@ export interface PartnerStory {
   radiusM: number;
 }
 
-export interface PartnerSpot {
+/** `StoryTexts` are filled for LokaCerita points only; a merged place carries them in `story`. */
+export interface PartnerSpot extends StoryTexts {
   id: string;
   source: PartnerSource;
   nameId: string;
@@ -135,4 +145,9 @@ export interface RawLcLocation {
   latitude?: unknown;
   longitude?: unknown;
   radiusM?: unknown;
+  descriptionId?: unknown;
+  descriptionEn?: unknown;
+  funFactId?: unknown;
+  funFactEn?: unknown;
+  funFactSourceUrl?: unknown;
 }

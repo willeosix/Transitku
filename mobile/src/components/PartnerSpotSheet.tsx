@@ -1,12 +1,12 @@
 import { useRouter } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
-import { Image, StyleSheet, View } from 'react-native';
+import { Alert, Image, Linking, Pressable, StyleSheet, View } from 'react-native';
 import { useLiveData } from '../context/LiveDataContext';
 import { usePlaceTips } from '../hooks/usePlaceTips';
 import { useI18n } from '../i18n';
 import { Icon, IconName } from '../icons/Icon';
 import { noBreakHyphens } from '../logic/format';
-import { mjtStops, nearestStopForSpot } from '../logic/partners';
+import { FunFact, linkHost, mjtStops, nearestStopForSpot, spotDescription, spotFunFact } from '../logic/partners';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/tokens';
 import { PartnerSpot } from '../types/partner';
@@ -153,9 +153,11 @@ function Divider() {
 }
 
 function PlaceBody({ spot }: { spot: PartnerSpot }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const w = useSpotWords();
   const cost = w.cost(spot);
+  const description = spotDescription(spot, lang);
+  const funFact = spotFunFact(spot, lang);
   const facts = ([
     spot.openingHours ? { icon: 'fakta-jam-32' as const, label: t('partner.fact.hours'), value: spot.openingHours } : null,
     spot.durationMin ? { icon: 'fakta-lama-32' as const, label: t('partner.fact.duration'), value: t('partner.fact.durationValue', { min: spot.durationMin }) } : null,
@@ -182,11 +184,12 @@ function PlaceBody({ spot }: { spot: PartnerSpot }) {
       ) : null}
       <FactCard items={facts} />
       {spot.story ? <StoryCard radiusM={spot.story.radiusM} /> : null}
-      {spot.description || spot.address ? (
+      {funFact ? <FunFactCard fact={funFact} /> : null}
+      {description || spot.address ? (
         <>
           <Divider />
           <Section title={t('partner.about')}>
-            {spot.description ? <T variant="body">{spot.description}</T> : null}
+            {description ? <T variant="body">{description}</T> : null}
             {spot.address ? <PlainMeta icon="alamat" text={spot.address} /> : null}
           </Section>
         </>
@@ -222,18 +225,54 @@ function HiddenGemBadge() {
 }
 
 function StoryPointBody({ spot }: { spot: PartnerSpot }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const w = useSpotWords();
   const radiusM = w.storyRadius(spot);
+  const description = spotDescription(spot, lang);
+  const funFact = spotFunFact(spot, lang);
   const facts = ([
     spot.address ? { icon: 'fakta-alamat-32' as const, label: t('partner.fact.address'), value: spot.address } : null,
     radiusM ? { icon: 'fakta-radius-32' as const, label: t('partner.fact.radius'), value: t('partner.fact.radiusValue', { m: radiusM }) } : null,
   ] as (FactItem | null)[]).filter((f): f is FactItem => f !== null);
   return (
     <>
+      {description ? <T variant="body">{description}</T> : null}
+      {funFact ? <FunFactCard fact={funFact} /> : null}
       {radiusM ? <StoryCard radiusM={radiusM} /> : null}
       <FactCard items={facts} />
     </>
+  );
+}
+
+/**
+ * LokaCerita's fun fact. Bordered (the story card is filled), with where it comes from and a link to its
+ * source, named by host so the user knows which site opens. No link when LokaCerita gave no valid one.
+ */
+function FunFactCard({ fact }: { fact: FunFact }) {
+  const { c } = useTheme();
+  const { t } = useI18n();
+  const url = fact.sourceUrl;
+  const host = url ? linkHost(url) : '';
+  const open = () => {
+    if (!url) return;
+    Linking.openURL(url).catch(() => Alert.alert(t('partner.funFact.openError'), url));
+  };
+  return (
+    <View style={[styles.funFact, { borderColor: c.border }]}>
+      <T variant="bodyStrong" accessibilityRole="header">{t('partner.funFact.title')}</T>
+      <T variant="body">{fact.text}</T>
+      <PlainMeta icon="cerita" text={t('partner.funFact.from')} />
+      {url ? (
+        <Pressable
+          accessibilityRole="link"
+          accessibilityHint={t('partner.funFact.sourceHint')}
+          onPress={open}
+          style={({ pressed }) => [styles.sourceLink, pressed && { opacity: 0.6 }]}
+        >
+          <T variant="secondaryStrong" style={{ color: c.primary }}>{t('partner.funFact.source', { host })}</T>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }
 
@@ -354,6 +393,9 @@ const styles = StyleSheet.create({
   goodItem: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs },
   story: { flexDirection: 'row', alignItems: 'flex-start', gap: spacing.md, padding: spacing.lg, borderRadius: radius.md },
   storyText: { flex: 1, gap: spacing.xs },
+  // Bottom padding is smaller: the 48 link row brings its own space.
+  funFact: { gap: spacing.sm, borderWidth: 1, borderRadius: radius.md, paddingTop: spacing.lg, paddingHorizontal: spacing.lg, paddingBottom: spacing.xs },
+  sourceLink: { minHeight: 48, justifyContent: 'center' },
   tipBody: { flex: 1, gap: spacing.sm },
   tipBy: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
   byline: { fontWeight: '400' },
