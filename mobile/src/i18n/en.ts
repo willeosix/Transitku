@@ -403,5 +403,7 @@ export const en: Record<StringKey, string> = {
   'partner.layer.hintOn': 'Hide tourism places and story points on the map',
   'partner.layer.hintOff': 'Show tourism places and story points on the map',
   'partner.nearby.all': 'See all on Map',
+  'partner.corridor.title': 'Destinations along this corridor',
+  'partner.corridor.stopCount': '{n} places',
   'partner.openHint': 'Opens the place details',
 };

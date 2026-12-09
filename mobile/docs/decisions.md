@@ -256,3 +256,10 @@ Newest first. Each entry: date, decision, reason, follow-up.
 - **Layer:** chip "Wisata & Cerita" at the top right, off by default and not kept after the app closes. Hidden when no partner data is loaded. Pins are drawn at every zoom and never move the map fit. Shape tells the source (`pinShape`): round JejakBandung, square LokaCerita, pill for a merged place with both icons. A pin opens the place sheet; the selected pin gets a 2dp primary border.
 - **"Lihat semua di Peta"** on Beranda shows when more spots are near the stop than the 3 rows, and opens Peta with the layer on (`layer=partners`).
 - **Not yet tested:** on a phone (with the mock or the real APIs). The map is a WebView, which the web build does not render.
+
+## 2026-12-09: Destinations on Detail koridor (PR 4)
+
+- **"Tujuan di sepanjang koridor":** chips above the corridor map, partner spots within `PARTNER_CORRIDOR_RADIUS_M` of the stops in the shown direction, best rated first, at most `PARTNER_CORRIDOR_MAX` (12). A chip opens the place sheet. The chips follow the direction picker, so the list changes with the direction. Hidden while the corridor loads and when there are no spots.
+- **Stop rows** show a pin icon and "n tempat" for stops with spots within the same radius.
+- **All corridors, TMB included:** the chips list places along the route the user is looking at, so they are shown on TMB corridors too. The "MJT only" rule (2026-12-09) stays for the nearest-stop lookups.
+- **Not yet tested:** on a phone (with the mock or the real APIs).

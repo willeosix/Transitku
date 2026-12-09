@@ -417,6 +417,8 @@ export const id = {
   'partner.layer.hintOn': 'Sembunyikan tempat wisata dan titik cerita di peta',
   'partner.layer.hintOff': 'Tampilkan tempat wisata dan titik cerita di peta',
   'partner.nearby.all': 'Lihat semua di Peta',
+  'partner.corridor.title': 'Tujuan di sepanjang koridor',
+  'partner.corridor.stopCount': '{n} tempat',
   'partner.openHint': 'Buka detail tempat',
 } as const;
 

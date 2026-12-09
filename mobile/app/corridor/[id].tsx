@@ -2,16 +2,19 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { LiveMap } from '../../src/components/LiveMap';
+import { CorridorDestinations, StopSpotCount } from '../../src/components/PartnerCorridor';
 import { BusRow, DividerRow, RouteText, useHoursText } from '../../src/components/Rows';
 import { LIVE_REFRESH_MS } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLiveData } from '../../src/context/LiveDataContext';
+import { usePartnerData } from '../../src/context/PartnerDataContext';
 import { useMyShelter } from '../../src/hooks/useMyShelter';
 import { useI18n } from '../../src/i18n';
 import { Icon } from '../../src/icons/Icon';
 import { defaultDirection, directionsOf } from '../../src/logic/direction';
 import { ApiErrorKind, classifyApiError } from '../../src/logic/errors';
 import { formatRupiah, noBreakHyphens } from '../../src/logic/format';
+import { spotCountByStop } from '../../src/logic/partners';
 import { groupStopsByDirection } from '../../src/logic/stops';
 import { hasKnownEta, sortByEta } from '../../src/logic/vehicles';
 import { scheduleArrivalReminder } from '../../src/services/notificationService';
@@ -101,7 +104,10 @@ export default function CorridorDetailScreen() {
   const crowdOf = useBusCrowd();
   const levelOf = useCallback((v: Vehicle) => crowdOf(v).level, [crowdOf]);
   const sorted = useMemo(() => sortByEta(vehicles.filter(inDirection)), [vehicles, inDirection]);
-  const directions = useMemo(() => groupStopsByDirection(stops.filter(inDirection)), [stops, inDirection]);
+  const shownStops = useMemo(() => stops.filter(inDirection), [stops, inDirection]);
+  const directions = useMemo(() => groupStopsByDirection(shownStops), [shownStops]);
+  const partner = usePartnerData();
+  const spotCounts = useMemo(() => spotCountByStop(shownStops, partner.spots), [shownStops, partner.spots]);
   const offRouteCount = sorted.filter((v) => v.off_route).length;
   const nearest = sorted[0];
   // "Bus padat" advice: the next bus comes about one headway later (model value, decisions.md 2026-12-06).
@@ -182,6 +188,8 @@ export default function CorridorDetailScreen() {
 
           <DirectionPicker options={directionOptions} value={toward} onChange={setChosenToward} />
 
+          {state === 'ready' ? <CorridorDestinations stops={shownStops} /> : null}
+
           {state === 'loading' ? (
             <Skeleton height={200} radius={radius.lg} />
           ) : offline ? (
@@ -191,7 +199,7 @@ export default function CorridorDetailScreen() {
               style={[styles.mapBox, { borderColor: c.border }]}
               label={t('map.a11y')}
               corridors={corridor ? [corridor] : []}
-              stops={stops.filter(inDirection)}
+              stops={shownStops}
               vehicles={state === 'ready' ? sorted : []}
               focusCorridorId={id}
               focusToward={knownToward ? toward : undefined}
@@ -287,6 +295,7 @@ export default function CorridorDetailScreen() {
                       <DividerRow key={s.id} last={i === group.stops.length - 1}>
                         <T variant="secondary" color="text2" tabular style={styles.seq}>{s.sequence}</T>
                         <T variant="body" style={styles.flex}>{noBreakHyphens(s.name)}</T>
+                        <StopSpotCount count={spotCounts.get(s.id)} />
                       </DividerRow>
                     ))}
                   </View>
