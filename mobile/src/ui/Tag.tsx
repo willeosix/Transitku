@@ -26,8 +26,8 @@ interface TagProps {
 }
 
 /**
- * Status tags that tell the truth: dashed outline = uncertain value (Perkiraan, Contoh, Tanpa GPS).
- * "Perkiraan" opens the explanation of how the value is estimated.
+ * Status tags that tell the truth: dashed outline = uncertain value (Contoh, Tanpa GPS).
+ * "Perkiraan" is a round i button (decisions.md 2026-12-09) that opens how the value is estimated.
  */
 export function Tag({ kind, onHeader, small }: TagProps) {
   const { c, scheme } = useTheme();
@@ -69,13 +69,12 @@ export function Tag({ kind, onHeader, small }: TagProps) {
     <>
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={label}
+        accessibilityLabel={t('estimate.a11y')}
         accessibilityHint={t('estimate.body')}
         onPress={() => setOpen(true)}
-        hitSlop={8}
-        style={styles.touch}
+        style={({ pressed }) => [styles.info, pressed && { opacity: 0.6 }]}
       >
-        {body}
+        <Icon name="info" size={24} />
       </Pressable>
       <Sheet visible={open} onClose={() => setOpen(false)} title={t('estimate.title')} closeButton>
         <T variant="body" color="text" style={styles.sheetBody}>{t('estimate.body')}</T>
@@ -96,6 +95,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
   },
   small: { paddingVertical: 2 },
-  touch: { minHeight: 48, justifyContent: 'center' },
+  // 24 visual in a 48 touch target.
+  info: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
   sheetBody: { lineHeight: 24 },
 });

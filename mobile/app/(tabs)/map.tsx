@@ -7,7 +7,7 @@ import { PartnerNearbySection } from '../../src/components/PartnerNearby';
 import { PartnerSearchRow } from '../../src/components/PartnerParts';
 import { PartnerSpotSheet } from '../../src/components/PartnerSpotSheet';
 import { BusRow, CorridorRow, DividerRow, RouteText, useHoursText } from '../../src/components/Rows';
-import { MAP_SHEET_COLLAPSED, MAP_SHEET_EXPANDED, NEXT_BUSES_COUNT, STOP_CLUSTER_RADIUS_M } from '../../src/config/constants';
+import { MAP_SHEET_COLLAPSED, MAP_SHEET_EXPANDED, NEXT_BUSES_COUNT, PARTNER_SEARCH_MAX, STOP_CLUSTER_RADIUS_M } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLiveData } from '../../src/context/LiveDataContext';
 import { useLocation } from '../../src/context/LocationContext';
@@ -35,7 +35,8 @@ import { DirectionPicker } from '../../src/ui/DirectionPicker';
 import { BusCrowd, ReportedNote, useBusCrowd } from '../../src/ui/BusCrowd';
 import { IconButton } from '../../src/ui/IconButton';
 import { HealthBanner, LiveStatus } from '../../src/ui/LiveStatus';
-import { DraggableSheet } from '../../src/ui/DraggableSheet';
+import { DraggableSheet, SheetPosition } from '../../src/ui/DraggableSheet';
+import { Segmented } from '../../src/ui/Segmented';
 import { Plate, plateLabel } from '../../src/ui/Plate';
 import { SearchField } from '../../src/ui/SearchField';
 import { Skeleton } from '../../src/ui/Skeleton';
@@ -58,7 +59,13 @@ export default function MapScreen() {
   const [focusToward, setFocusToward] = useState('');
   const my = useMyShelter();
   const [selection, setSelection] = useState<MapSelection>(null);
-  const [sheetOpen, setSheetOpen] = useState(true);
+  const [sheetPos, setSheetPos] = useState<SheetPosition>('expanded');
+  // Opening something shows the sheet; it stays full screen when it already is.
+  const openSheet = useCallback(() => setSheetPos((p) => (p === 'collapsed' ? 'expanded' : p)), []);
+  // Full screen reaches just below the status bar; measured, so it follows the keyboard (adjustResize).
+  const [screenH, setScreenH] = useState(0);
+  type Scope = 'all' | 'corridors' | 'places';
+  const [scope, setScope] = useState<Scope>('all');
   const partner = usePartnerData();
   // "Wisata & Cerita" layer: off by default, not kept after the app closes.
   const [layerOn, setLayerOn] = useState(false);
@@ -72,9 +79,9 @@ export default function MapScreen() {
         return;
       }
       setSelection(next);
-      if (next) setSheetOpen(true);
+      if (next) openSheet();
     },
-    [spotByKey]
+    [spotByKey, openSheet]
   );
   const [snack, setSnack] = useState<string | null>(null);
   const hideSnack = useCallback(() => setSnack(null), []);
@@ -110,10 +117,21 @@ export default function MapScreen() {
 
   const crowdOf = useBusCrowd();
   const levelOf = useCallback((v: Vehicle) => crowdOf(v).level, [crowdOf]);
-  const listed = useMemo(() => filterCorridors(live.corridors, query), [live.corridors, query]);
+  // The filter shows only once partner places exist; without them the list is corridors only.
+  const hasPlaces = partner.spots.length > 0;
+  const shownScope: Scope = hasPlaces ? scope : 'corridors';
+  const listed = useMemo(
+    () => (shownScope === 'places' ? [] : filterCorridors(live.corridors, query)),
+    [live.corridors, query, shownScope]
+  );
   const places = useMemo(
-    () => spotSearchResults(partner.spots, query, live.stops, live.corridors),
-    [partner.spots, query, live.stops, live.corridors]
+    () =>
+      shownScope === 'corridors'
+        ? []
+        : shownScope === 'places'
+          ? spotSearchResults(partner.spots, query, live.stops, live.corridors, partner.spots.length, true)
+          : spotSearchResults(partner.spots, query, live.stops, live.corridors, PARTNER_SEARCH_MAX),
+    [partner.spots, query, live.stops, live.corridors, shownScope]
   );
   // A focused corridor shows only its own buses and stops in one direction; other lines stay as faded context.
   const inFocus = useCallback(
@@ -134,13 +152,17 @@ export default function MapScreen() {
     setSelection(null);
     setFocusToward(defaultDirection(corridor, my.shelter));
     setFocusId(id);
-    setSheetOpen(true);
+    openSheet();
   };
 
   // Back closes the open bus or stop first, then the corridor focus, then leaves the tab as usual.
   useFocusEffect(
     useCallback(() => {
       const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        if (sheetPos === 'full') {
+          setSheetPos('expanded');
+          return true;
+        }
         if (selection) {
           setSelection(null);
           return true;
@@ -152,7 +174,7 @@ export default function MapScreen() {
         return false;
       });
       return () => sub.remove();
-    }, [selection, focusId])
+    }, [selection, focusId, sheetPos])
   );
 
   const selectedBus = selection?.kind === 'bus' ? live.vehicles.find((v) => v.id === selection.id) : undefined;
@@ -170,7 +192,7 @@ export default function MapScreen() {
   };
 
   return (
-    <View style={[styles.screen, { backgroundColor: c.background }]}>
+    <View style={[styles.screen, { backgroundColor: c.background }]} onLayout={(e) => setScreenH(e.nativeEvent.layout.height)}>
       <LiveMap
         ref={mapRef}
         style={StyleSheet.absoluteFill}
@@ -233,8 +255,9 @@ export default function MapScreen() {
           style={styles.sheet}
           collapsedHeight={MAP_SHEET_COLLAPSED}
           expandedHeight={MAP_SHEET_EXPANDED}
-          expanded={sheetOpen}
-          onExpandedChange={setSheetOpen}
+          fullHeight={screenH - insets.top - spacing.sm}
+          position={sheetPos}
+          onPositionChange={setSheetPos}
         >
           {selectedBus ? (
             <BusSheet
@@ -289,24 +312,44 @@ export default function MapScreen() {
                 />
               ) : (
                 <>
-                  <View style={styles.sheetHead}>
-                    <T variant="title" accessibilityRole="header">{t('map.corridors')}</T>
-                    <T variant="secondary" color="text2" tabular>{t('map.busLiveCount', { n: onRoute(vehicles).length })}</T>
-                  </View>
+                  {shownScope !== 'places' ? (
+                    <View style={styles.sheetHead}>
+                      <T variant="title" accessibilityRole="header">{t('map.corridors')}</T>
+                      <T variant="secondary" color="text2" tabular>{t('map.busLiveCount', { n: onRoute(vehicles).length })}</T>
+                    </View>
+                  ) : null}
                   <SearchField
                     value={query}
                     onChangeText={(text) => {
                       setQuery(text);
-                      setSheetOpen(true);
+                      setSheetPos('full');
                     }}
-                    onFocus={() => setSheetOpen(true)}
+                    onFocus={() => setSheetPos('full')}
                     label={t('map.searchLabel')}
                     placeholder={t('map.searchPlaceholder')}
                   />
-                  {live.corridors.length === 0 ? (
+                  {hasPlaces ? (
+                    <Segmented
+                      label={t('map.scope.label')}
+                      value={shownScope}
+                      onChange={setScope}
+                      options={[
+                        { key: 'all', label: t('map.scope.all') },
+                        { key: 'corridors', label: t('map.scope.corridors') },
+                        { key: 'places', label: t('map.scope.places') },
+                      ]}
+                    />
+                  ) : null}
+                  {shownScope !== 'places' && live.corridors.length === 0 ? (
                     <T variant="secondary" color="text2">{t('map.empty')}</T>
                   ) : listed.length === 0 && places.length === 0 ? (
-                    <T variant="secondary" color="text2">{t('map.noMatch', { query: query.trim() })}</T>
+                    <T variant="secondary" color="text2">
+                      {shownScope === 'corridors'
+                        ? t('map.noMatchCorridor', { query: query.trim() })
+                        : shownScope === 'places'
+                          ? t('partner.search.noMatch', { query: query.trim() })
+                          : t('map.noMatch', { query: query.trim() })}
+                    </T>
                   ) : null}
                   {listed.map((k, i) => (
                     <CorridorRow

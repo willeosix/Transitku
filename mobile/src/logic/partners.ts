@@ -297,6 +297,13 @@ export function filterPartnerSpots(spots: readonly PartnerSpot[], query: string)
   );
 }
 
+/** Best rated first, spots without a rating after rated ones, then by name. */
+export function byRating(spots: readonly PartnerSpot[]): PartnerSpot[] {
+  return [...spots].sort(
+    (a, b) => (b.ratingScore ?? -1) - (a.ratingScore ?? -1) || a.nameId.localeCompare(b.nameId, 'id')
+  );
+}
+
 export interface SpotSearchResult {
   spot: PartnerSpot;
   /** Nearest MJT stop, or null while stops are not loaded. */
@@ -314,9 +321,12 @@ export function spotSearchResults(
   query: string,
   stops: readonly Stop[],
   corridors: readonly Corridor[],
-  maxItems: number = PARTNER_SEARCH_MAX
+  maxItems: number = PARTNER_SEARCH_MAX,
+  /** With an empty query, list every spot (best rated first) instead of none: the "Wisata & sejarah" tab. */
+  listAllWhenEmpty = false
 ): SpotSearchResult[] {
-  const matched = filterPartnerSpots(spots, query).slice(0, Math.max(0, maxItems));
+  const found = !query.trim() && listAllWhenEmpty ? byRating(spots) : filterPartnerSpots(spots, query);
+  const matched = found.slice(0, Math.max(0, maxItems));
   if (matched.length === 0) return [];
   const mjt = mjtStops(stops, corridors);
   const order = new Map(corridors.map((k, i) => [k.id, i]));

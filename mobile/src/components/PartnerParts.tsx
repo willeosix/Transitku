@@ -25,16 +25,36 @@ const CATEGORY_ICON: Record<PartnerCategory, IconName> = {
   lainnya: 'alamat',
 };
 
+export const categoryIcon = (category: PartnerCategory): IconName => CATEGORY_ICON[category];
+
 /** LokaCerita points use the story icon; places use their category icon. */
 export function spotIcon(spot: PartnerSpot): IconName {
   return spot.source === 'lokacerita' ? 'cerita' : CATEGORY_ICON[spot.category];
 }
 
-export function CategoryTile({ spot }: { spot: PartnerSpot }) {
+/** The detailed category drawing (48 canvas) for tiles; "lainnya" has none and keeps the pin glyph. */
+function spotTileIcon(spot: PartnerSpot): IconName {
+  const small = spotIcon(spot);
+  return small === 'alamat' ? small : (`${small}-48` as IconName);
+}
+
+/** Category tile: 48 with a 40 drawing in rows, 56 with a 48 drawing in the place sheet header. */
+export function CategoryTile({ spot, large }: { spot: PartnerSpot; large?: boolean }) {
   const { c } = useTheme();
+  const size = large ? 56 : 48;
   return (
-    <View style={[styles.tile, { backgroundColor: c.primarySoft }]}>
-      <Icon name={spotIcon(spot)} size={24} />
+    <View style={[styles.tile, { width: size, height: size, backgroundColor: c.primarySoft }]}>
+      <Icon name={spotTileIcon(spot)} size={large ? 48 : 40} />
+    </View>
+  );
+}
+
+/** Icon and text, no border: category and source read as information, not as a button. */
+export function PlainMeta({ icon, text }: { icon: IconName; text: string }) {
+  return (
+    <View style={styles.meta}>
+      <Icon name={icon} size={24} />
+      <T variant="secondary" color="text2" style={styles.metaText}>{text}</T>
     </View>
   );
 }
@@ -172,7 +192,8 @@ export function PartnerSearchRow({
 }
 
 const styles = StyleSheet.create({
-  tile: { width: 48, height: 48, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  tile: { borderRadius: radius.md, alignItems: 'center', justifyContent: 'center' },
+  metaText: { fontWeight: '500', flexShrink: 1 },
   tag: {
     flexDirection: 'row',
     alignItems: 'center',
