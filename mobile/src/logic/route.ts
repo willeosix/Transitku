@@ -1,7 +1,7 @@
 import { OFF_ROUTE_M } from '../config/constants';
 import { Corridor, Vehicle } from '../types/transit';
 import { directionsOf } from './direction';
-import { LatLng } from './geo';
+import { bearingDeg, distanceKm, LatLng } from './geo';
 
 /** Decodes a Google encoded polyline (precision 5), the format of `polyline` and `polyline_return`. */
 export function decodePolyline(encoded: string): LatLng[] {
@@ -31,8 +31,8 @@ export function decodePolyline(encoded: string): LatLng[] {
 
 const EARTH_RADIUS_M = 6_371_000;
 
-/** Shortest distance in meters from a point to a line, on a local flat projection (fine over a few km). */
-export function distanceToLineM(point: LatLng, line: readonly LatLng[]): number | null {
+/** The segment of a line closest to a point: its start index and the distance in meters (local flat projection, fine over a few km). */
+function nearestSegment(point: LatLng, line: readonly LatLng[]): { index: number; meters: number } | null {
   if (line.length === 0) return null;
   const cos = Math.cos((point.latitude * Math.PI) / 180);
   const xy = (p: LatLng) => [
@@ -40,7 +40,7 @@ export function distanceToLineM(point: LatLng, line: readonly LatLng[]): number 
     ((p.latitude * Math.PI) / 180) * EARTH_RADIUS_M,
   ];
   const [px, py] = xy(point);
-  let best = Infinity;
+  let best = { index: 0, meters: Infinity };
   for (let i = 0; i < line.length; i++) {
     const [ax, ay] = xy(line[i]);
     const [bx, by] = i + 1 < line.length ? xy(line[i + 1]) : [ax, ay];
@@ -48,9 +48,52 @@ export function distanceToLineM(point: LatLng, line: readonly LatLng[]): number 
     const dy = by - ay;
     const seg2 = dx * dx + dy * dy;
     const t = seg2 === 0 ? 0 : Math.min(1, Math.max(0, ((px - ax) * dx + (py - ay) * dy) / seg2));
-    best = Math.min(best, Math.hypot(px - (ax + t * dx), py - (ay + t * dy)));
+    const meters = Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
+    if (meters < best.meters) best = { index: i, meters };
   }
   return best;
+}
+
+/** Shortest distance in meters from a point to a line. */
+export function distanceToLineM(point: LatLng, line: readonly LatLng[]): number | null {
+  return nearestSegment(point, line)?.meters ?? null;
+}
+
+/**
+ * Direction of travel, in degrees from north, of a bus on its line: the bearing of the line segment
+ * closest to the bus. Lines run in the bus's direction of travel, so this also holds on bends.
+ * Null when the line has fewer than two distinct points.
+ */
+export function headingOnLine(point: LatLng, line: readonly LatLng[]): number | null {
+  const nearest = nearestSegment(point, line);
+  if (!nearest) return null;
+  const from = line[Math.min(nearest.index, line.length - 1)];
+  // The last point or a repeated point has no segment of its own: use the next distinct point, else the previous one.
+  const ahead = line.slice(nearest.index + 1).find((p) => p.latitude !== from.latitude || p.longitude !== from.longitude);
+  if (ahead) return bearingDeg(from, ahead);
+  const behind = [...line.slice(0, nearest.index)].reverse().find((p) => p.latitude !== from.latitude || p.longitude !== from.longitude);
+  return behind ? bearingDeg(behind, from) : null;
+}
+
+/** Direction of travel from two positions of the same bus; null when it moved less than `minMeters` (GPS noise). */
+export function headingFromMove(previous: LatLng, current: LatLng, minMeters: number): number | null {
+  return distanceKm(previous, current) * 1000 >= minMeters ? bearingDeg(previous, current) : null;
+}
+
+/** Key of one direction of a corridor: corridor id and the terminal it heads to. */
+export function directionKey(corridorId: string, toward: string | undefined): string {
+  return `${corridorId}|${(toward ?? '').trim().toLowerCase()}`;
+}
+
+/** Decoded line of every corridor direction, by `directionKey`. */
+export function routeLines(corridors: readonly Corridor[]): Map<string, LatLng[]> {
+  const lines = new Map<string, LatLng[]>();
+  for (const corridor of corridors) {
+    for (const d of directionsOf(corridor)) {
+      if (d.polyline) lines.set(directionKey(corridor.id, d.toward), decodePolyline(d.polyline));
+    }
+  }
+  return lines;
 }
 
 /**
@@ -60,16 +103,11 @@ export function distanceToLineM(point: LatLng, line: readonly LatLng[]): number 
  * A bus whose direction or line is unknown is never off route.
  */
 export function markOffRoute<V extends Vehicle>(vehicles: readonly V[], corridors: readonly Corridor[]): V[] {
-  const lines = new Map<string, LatLng[]>();
-  for (const corridor of corridors) {
-    for (const d of directionsOf(corridor)) {
-      if (d.polyline) lines.set(`${corridor.id}|${d.toward.trim().toLowerCase()}`, decodePolyline(d.polyline));
-    }
-  }
+  const lines = routeLines(corridors);
   return vehicles.map((v) => {
     let off = v.off_route;
     if (typeof off !== 'boolean') {
-      const line = lines.get(`${v.corridor}|${(v.toward ?? '').trim().toLowerCase()}`) ?? [];
+      const line = lines.get(directionKey(v.corridor, v.toward)) ?? [];
       const meters = distanceToLineM(v, line);
       off = meters !== null && meters > OFF_ROUTE_M;
     }

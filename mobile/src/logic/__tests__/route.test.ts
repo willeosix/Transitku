@@ -1,4 +1,4 @@
-import { decodePolyline, distanceToLineM, markOffRoute, onRoute } from '../route';
+import { decodePolyline, distanceToLineM, headingFromMove, headingOnLine, markOffRoute, onRoute } from '../route';
 import { Corridor } from '../../types/transit';
 import { vehicle } from './fixtures';
 
@@ -92,5 +92,41 @@ describe('onRoute', () => {
   it('counts only buses that serve their route now', () => {
     const buses = [vehicle({ id: 'a', off_route: false }), vehicle({ id: 'depot', off_route: true }), vehicle({ id: 'old' })];
     expect(onRoute(buses).map((v) => v.id)).toEqual(['a', 'old']);
+  });
+});
+
+describe('headingOnLine', () => {
+  // An L-shaped line: east along -6.9, then north along 107.62.
+  const bend = [
+    { latitude: -6.9, longitude: 107.6 },
+    { latitude: -6.9, longitude: 107.62 },
+    { latitude: -6.88, longitude: 107.62 },
+  ];
+
+  it('points along the segment the bus is on, so a bus before the bend heads east', () => {
+    expect(headingOnLine({ latitude: -6.9001, longitude: 107.61 }, bend)).toBeCloseTo(90, 0);
+  });
+
+  it('follows the bend: a bus after it heads north', () => {
+    expect(headingOnLine({ latitude: -6.89, longitude: 107.6201 }, bend)).toBeCloseTo(0, 0);
+  });
+
+  it('uses the last segment for a bus past the end of the line', () => {
+    expect(headingOnLine({ latitude: -6.879, longitude: 107.62 }, bend)).toBeCloseTo(0, 0);
+  });
+
+  it('has no heading without two distinct points', () => {
+    expect(headingOnLine({ latitude: -6.9, longitude: 107.6 }, [])).toBeNull();
+    expect(headingOnLine({ latitude: -6.9, longitude: 107.6 }, [bend[0], bend[0]])).toBeNull();
+  });
+});
+
+describe('headingFromMove', () => {
+  it('gives the direction of a bus that moved far enough', () => {
+    expect(headingFromMove({ latitude: -6.9, longitude: 107.6 }, { latitude: -6.9, longitude: 107.601 }, 15)).toBeCloseTo(90, 0);
+  });
+
+  it('ignores a move shorter than the minimum, which is GPS noise', () => {
+    expect(headingFromMove({ latitude: -6.9, longitude: 107.6 }, { latitude: -6.90001, longitude: 107.6 }, 15)).toBeNull();
   });
 });

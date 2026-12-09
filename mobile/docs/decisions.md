@@ -213,3 +213,15 @@ Newest first. Each entry: date, decision, reason, follow-up.
 - **Versions:** `maplibre-gl` 5.24.1, because 6.x ships only an ES module and the Leaflet plugin needs the global script.
 - **Fallback:** without WebGL, or when MapLibre or the style cannot load, the map uses the OSM raster tiles as before (inverted in dark mode), so the map is never blank.
 - **Risks:** OpenFreeMap's public instance has no service guarantee. The MapLibre script is about 1 MB (about 280 KB compressed) and needs WebGL, so a low-end phone may draw the map more slowly. Not yet tested on a real phone.
+
+## 2026-12-09: Map detail by zoom level, buses seen from above
+
+- **Context:** at city zoom the Peta was crowded: every stop was a dot and every bus a white pill with its label, crowding icon and arrow.
+- **Decision:**
+  - Buses are drawn as a bus seen from above (`bus-atas` in the design icon set), in the corridor colour, turned to the direction of travel: 20 px below `MAP_DETAIL_ZOOM` 15, 28 px from it. The touch area stays 44 px.
+  - The direction comes from the segment of the bus's own route line closest to it (`headingOnLine`), so it follows bends. An off-route bus takes the direction of its last move of at least `MAP_HEADING_MIN_M` 15 m (`headingFromMove`); before it has moved it points north. This replaces the arrow towards the next stop.
+  - From `MAP_DETAIL_ZOOM` 15 each bus gets its label (corridor or plate) with a crowding badge (passenger icon, no badge for an off-route bus). Below it the crowding is only in the bus sheet.
+  - A selected bus shows its label as a small message box above the bus, with an arrow pointing at it, at every zoom.
+  - Stops appear only from `MAP_STOP_ZOOM` 16, as 22 px halte icons with a 44 px touch area. A selected stop stays visible at any zoom. This replaces the dots below `MAP_STOP_ICON_ZOOM` 16; zoom 17 was tried and hid the stops for too long.
+- **Reason:** the user asked for a calmer map. Zoom 15 for stops was tried again and was too dense in the city centre, as found on 2026-12-08. The crowding badge keeps job 2 (crowding visible on the map) once the user zooms in.
+- **Tested on the Android emulator (2026-12-09), Expo Go, local backend, light mode:** city zoom, zoom 15 labels and badges, selected bus message box with the bus sheet, stops at zoom 16. `npm test`: 97 tests pass. **Not yet tested:** dark mode for the bus markers, real phone, 1.3x font scale.
