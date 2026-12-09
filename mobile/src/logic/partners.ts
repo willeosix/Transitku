@@ -1,8 +1,10 @@
 import {
   PARTNER_CORRIDOR_RADIUS_M,
   PARTNER_NEARBY_MAX,
+  PARTNER_SEARCH_MAX,
   PARTNER_STOP_RADIUS_M,
   PARTNER_STORY_RADIUS_M,
+  STOP_CLUSTER_RADIUS_M,
   WALK_M_PER_MIN,
 } from '../config/constants';
 import type { Language, Translate } from '../i18n';
@@ -293,6 +295,52 @@ export function filterPartnerSpots(spots: readonly PartnerSpot[], query: string)
   return spots.filter((s) =>
     matchesQuery([s.nameId, s.nameEn, s.area, s.address, s.category, s.story?.nameId, s.story?.nameEn], query)
   );
+}
+
+export interface SpotSearchResult {
+  spot: PartnerSpot;
+  /** Nearest MJT stop, or null while stops are not loaded. */
+  nearest: StopDistance | null;
+  /** Corridors serving that stop (all directions of the same halte), in corridor order. */
+  corridorIds: string[];
+}
+
+/**
+ * Place rows for the Peta search (Ide 2): matching spots, each with its nearest MJT stop and the
+ * corridors that stop at that halte. Same-name stops within STOP_CLUSTER_RADIUS_M are one halte.
+ */
+export function spotSearchResults(
+  spots: readonly PartnerSpot[],
+  query: string,
+  stops: readonly Stop[],
+  corridors: readonly Corridor[],
+  maxItems: number = PARTNER_SEARCH_MAX
+): SpotSearchResult[] {
+  const matched = filterPartnerSpots(spots, query).slice(0, Math.max(0, maxItems));
+  if (matched.length === 0) return [];
+  const mjt = mjtStops(stops, corridors);
+  const order = new Map(corridors.map((k, i) => [k.id, i]));
+  return matched.map((spot) => {
+    const nearest = nearestStopForSpot(spot, mjt);
+    if (!nearest) return { spot, nearest: null, corridorIds: [] };
+    const ids = new Set(
+      mjt
+        .filter((s) => s.name === nearest.stop.name && metresBetween(s, nearest.stop) <= STOP_CLUSTER_RADIUS_M)
+        .map((s) => s.corridor)
+    );
+    const corridorIds = Array.from(ids).sort((a, b) => (order.get(a) ?? 0) - (order.get(b) ?? 0));
+    return { spot, nearest, corridorIds };
+  });
+}
+
+// ---------- map layer ----------
+
+/** Pin shape tells the source, so it never rests on colour alone (design-system section 11). */
+export type PinShape = 'round' | 'square' | 'pill';
+
+export function pinShape(spot: PartnerSpot): PinShape {
+  if (spot.source === 'lokacerita') return 'square';
+  return hasStory(spot) ? 'pill' : 'round';
 }
 
 // ---------- formatting ----------

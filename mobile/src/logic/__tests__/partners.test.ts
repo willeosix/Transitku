@@ -15,11 +15,13 @@ import {
   mjtStops,
   nearbySpotsForStop,
   nearestStopForSpot,
+  pinShape,
   reviewFromJejakBandung,
   spotCountByStop,
   spotDisplayName,
   spotFromJejakBandung,
   spotFromLokaCerita,
+  spotSearchResults,
   spotsAlongCorridor,
   walkMinutes,
 } from '../partners';
@@ -234,5 +236,46 @@ describe('formatRating', () => {
   it('shows one decimal with the locale separator', () => {
     expect(formatRating(4.39, 'id-ID')).toBe('4,4');
     expect(formatRating(4, 'en-GB')).toBe('4.0');
+  });
+});
+
+describe('spotSearchResults', () => {
+  const corridor = (id: string, name: string): Corridor => ({
+    id, code: id, name, origin: '', destination: '', fare: 0, operating_hours: '', student_friendly: false,
+  });
+  const corridors = [corridor('k1', 'Metro Jabar Trans K1'), corridor('k2', 'Metro Jabar Trans K2'), corridor('t1', 'Trans Metro Bandung Koridor 1')];
+  // One halte served by K2 and K1 (two records 40 m apart), a TMB stop nearer, another MJT halte far away.
+  const stops = [
+    stop({ id: 'braga-k2', name: 'Braga', corridor: 'k2', ...north(300) }),
+    stop({ id: 'braga-k1', name: 'Braga', corridor: 'k1', ...north(340) }),
+    stop({ id: 'tmb', name: 'Braga', corridor: 't1', ...north(100) }),
+    stop({ id: 'far', name: 'Dago', corridor: 'k1', ...north(3000) }),
+  ];
+  const spots = [place('Jalan Braga', 0, { area: 'Sumur Bandung' }), place('Gedung Sate', 5000)];
+
+  it('lists matching places with their nearest MJT stop and every corridor of that halte', () => {
+    const [row] = spotSearchResults(spots, 'braga', stops, corridors);
+    expect(row.spot.id).toBe('Jalan Braga');
+    expect(row.nearest?.stop.id).toBe('braga-k2');
+    expect(row.corridorIds).toEqual(['k1', 'k2']);
+  });
+  it('finds nothing for an empty query', () => {
+    expect(spotSearchResults(spots, '  ', stops, corridors)).toEqual([]);
+  });
+  it('keeps the place without a stop while stops are not loaded', () => {
+    expect(spotSearchResults(spots, 'braga', [], corridors)).toEqual([{ spot: spots[0], nearest: null, corridorIds: [] }]);
+  });
+  it('stops at the given number of results', () => {
+    const many = [1, 2, 3].map((n) => place(`Museum ${n}`, n * 10));
+    expect(spotSearchResults(many, 'museum', stops, corridors, 2)).toHaveLength(2);
+  });
+});
+
+describe('pinShape', () => {
+  it('is round for a place, square for a story point and a pill for both merged', () => {
+    const merged = mergePartnerSpots([place('KAA', 0)], [point('Gedung Merdeka', 60)]);
+    expect(pinShape(place('Braga', 0))).toBe('round');
+    expect(pinShape(point('Aula Barat', 0))).toBe('square');
+    expect(pinShape(merged[0])).toBe('pill');
   });
 });

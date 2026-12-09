@@ -145,6 +145,8 @@ export const PARTNER_NEARBY_MAX = 4;
 export const PARTNER_HOME_MAX = 3;
 /** Verified visitor tips shown in the place sheet. */
 export const PARTNER_TIPS_COUNT = 2;
+/** Most partner places listed under the corridor results in the Peta search. */
+export const PARTNER_SEARCH_MAX = 8;
 /** JejakBandung page size: about 25 places today, so one page holds them all. */
 export const JB_PLACES_PAGE_SIZE = 100;
 /** LokaCerita city filter. */

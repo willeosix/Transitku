@@ -22,6 +22,9 @@ import {
   MAPLIBRE_VERSION,
 } from '../config/mapStyle';
 import { svgData } from '../icons/svgData';
+import { pinShape, spotKey } from '../logic/partners';
+import { PartnerSpot } from '../types/partner';
+import { spotIcon } from './PartnerParts';
 import { directionsOf } from '../logic/direction';
 import { LatLng } from '../logic/geo';
 import { isHexColor, operatorOf, plateTextColor } from '../logic/plate';
@@ -30,7 +33,8 @@ import { crowdLevel } from '../logic/vehicles';
 import { useTheme } from '../theme/ThemeContext';
 import { Corridor, CrowdStatus, Stop, Vehicle } from '../types/transit';
 
-export type MapSelection = { kind: 'bus' | 'stop'; id: string } | null;
+/** `place` ids are partner spot keys (`spotKey`). */
+export type MapSelection = { kind: 'bus' | 'stop' | 'place'; id: string } | null;
 
 export interface LiveMapHandle {
   centerOn: (point: LatLng) => void;
@@ -62,6 +66,8 @@ interface LiveMapProps {
   fitKey?: string;
   /** Level shown on each bus marker; defaults to the model value. */
   levelOf?: (vehicle: Vehicle) => CrowdStatus;
+  /** Partner places and story points ("Wisata & Cerita" layer); drawn at every zoom, not fitted. */
+  spots?: PartnerSpot[];
 }
 
 /** Server text goes into marker HTML, so it is escaped first. */
@@ -108,6 +114,11 @@ html,body,#map{margin:0;padding:0;width:100%;height:100%;background:${dark ? '#1
 .stop i{width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:${dark ? '#141C2E' : '#FFFFFF'};border:1px solid ${dark ? '#26324A' : '#D9DFEA'};box-shadow:0 1px 2px rgba(0,0,0,.25);}
 .stop.sel i{border:2px solid ${dark ? '#7AA2FF' : '#1D4FC4'};}
 .stop svg{width:16px;height:16px;display:block;}
+.place{position:absolute;min-width:44px;height:44px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;}
+.place i{display:flex;align-items:center;gap:2px;padding:3px;background:${dark ? '#141C2E' : '#FFFFFF'};border:1px solid ${dark ? '#26324A' : '#D9DFEA'};box-shadow:0 1px 3px rgba(0,0,0,.3);}
+.place.round i{border-radius:999px;}.place.square i{border-radius:8px;}.place.pill i{border-radius:999px;padding:3px 6px;}
+.place.sel i{border:2px solid ${dark ? '#7AA2FF' : '#1D4FC4'};padding:2px;}.place.pill.sel i{padding:2px 5px;}
+.place svg{width:20px;height:20px;display:block;}
 .me{width:14px;height:14px;border-radius:50%;background:${dark ? '#7AA2FF' : '#1D4FC4'};border:2px solid #fff;box-shadow:0 0 0 6px rgba(29,79,196,.25);transform:translate(-50%,-50%);position:absolute;}
 </style></head><body><div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -123,7 +134,7 @@ if(!hasWebGl()||typeof L.maplibreGL!=='function'){rasterBase();}
 else{fetch(BASE.url).then(function(r){if(!r.ok)throw new Error('style '+r.status);return r.json();}).then(function(st){
  st.layers=st.layers.filter(function(l){return BASE.hide.indexOf(l.id)<0;}).map(function(l){if(BASE.filters[l.id])l.filter=BASE.filters[l.id];return l;});
  L.maplibreGL({style:st,attributionControl:{customAttribution:BASE.attribution}}).addTo(map);}).catch(rasterBase);}
-var routes=L.layerGroup().addTo(map),stops=L.layerGroup().addTo(map),buses=L.layerGroup().addTo(map),me=L.layerGroup().addTo(map);
+var routes=L.layerGroup().addTo(map),places=L.layerGroup().addTo(map),stops=L.layerGroup().addTo(map),buses=L.layerGroup().addTo(map),me=L.layerGroup().addTo(map);
 var fitted=false,atUser=false,lastFit='',stopData=[],stopSel=null;
 var STOP_ICON=${JSON.stringify(stopIcon)},BUS_ICON=${JSON.stringify(busIcon)};
 function isFar(){return map.getZoom()<${MAP_DETAIL_ZOOM};}
@@ -140,7 +151,11 @@ map.on('click',function(){post({kind:null});});
 function decode(str){var i=0,lat=0,lng=0,out=[];while(i<str.length){var b,s=0,r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5;}while(b>=32);lat+=(r&1)?~(r>>1):(r>>1);s=0;r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5;}while(b>=32);lng+=(r&1)?~(r>>1):(r>>1);out.push([lat/1e5,lng/1e5]);}return out;}
 window.centerOn=function(lat,lng){map.setView([lat,lng],16);};
 window.update=function(p){
- routes.clearLayers();stops.clearLayers();buses.clearLayers();me.clearLayers();
+ routes.clearLayers();places.clearLayers();stops.clearLayers();buses.clearLayers();me.clearLayers();
+ // Partner pins: shape tells the source (round JejakBandung, square LokaCerita, pill both). Never part of the fit.
+ (p.places||[]).forEach(function(q){var sel=p.sel&&p.sel.kind==='place'&&p.sel.id===q.id;
+  var m=L.marker([q.lat,q.lng],{icon:L.divIcon({className:'',html:'<div class="place '+q.shape+(sel?' sel':'')+'"><i>'+q.icons.join('')+'</i></div>',iconSize:[0,0]}),zIndexOffset:sel?950:-50,keyboard:false});
+  m.on('click',function(e){L.DomEvent.stopPropagation(e);post({kind:'place',id:q.id});});m.addTo(places);});
  var bounds=[];
  (p.corridors||[]).forEach(function(c){if(!c.polyline)return;var pts=decode(c.polyline);if(pts.length<2)return;
   L.polyline(pts,{color:c.color,weight:c.dim?3:4,opacity:c.dim?0.35:0.9,interactive:false}).addTo(routes);
@@ -184,6 +199,7 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
     busLabel = 'corridor',
     fitKey,
     levelOf = crowdLevel,
+    spots = [],
   },
   ref
 ) {
@@ -208,6 +224,11 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
       fit: fitKey ?? '',
       sel: selection,
       user: user ?? null,
+      places: spots.map((spot) => {
+        const shape = pinShape(spot);
+        const icons = shape === 'pill' ? [spotIcon(spot), 'cerita' as const] : [spotIcon(spot)];
+        return { id: spotKey(spot), lat: spot.latitude, lng: spot.longitude, shape, icons: icons.map((n) => svgData[n][scheme]) };
+      }),
       // One line per direction: the return trip often runs on other streets (one-way roads).
       corridors: corridors.flatMap((k) => {
         const focused = k.id === focusCorridorId;
@@ -266,6 +287,7 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
     busLabel,
     fitKey,
     levelOf,
+    spots,
     c,
     scheme,
   ]);
@@ -289,7 +311,7 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
 
   const onMessage = (event: WebViewMessageEvent) => {
     try {
-      const msg = JSON.parse(event.nativeEvent.data) as { kind: 'bus' | 'stop' | 'ready' | null; id?: string };
+      const msg = JSON.parse(event.nativeEvent.data) as { kind: 'bus' | 'stop' | 'place' | 'ready' | null; id?: string };
       if (msg.kind === 'ready') {
         ready.current = true;
         push();

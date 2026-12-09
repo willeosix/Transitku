@@ -131,7 +131,13 @@ export default function HomeScreen() {
           onOpenCorridor={openCorridor}
           onOpenMap={openMap}
         />
-        {my.anchor ? <PartnerNearbySection stop={my.anchor} max={PARTNER_HOME_MAX} /> : null}
+        {my.anchor ? (
+          <PartnerNearbySection
+            stop={my.anchor}
+            max={PARTNER_HOME_MAX}
+            onSeeAll={() => router.navigate({ pathname: '/map', params: { layer: 'partners' } })}
+          />
+        ) : null}
         {state !== 'loading' && state !== 'locating' ? (
           <View style={styles.section}>
             <View style={styles.sectionHead}>
