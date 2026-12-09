@@ -3,8 +3,9 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { PartnerNearbySection } from '../../src/components/PartnerNearby';
 import { BusRow, CorridorRow, DividerRow, useCorridorMeta } from '../../src/components/Rows';
-import { NEXT_BUSES_COUNT, STOP_PICKER_COUNT } from '../../src/config/constants';
+import { NEXT_BUSES_COUNT, PARTNER_HOME_MAX, STOP_PICKER_COUNT } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLiveData } from '../../src/context/LiveDataContext';
 import { useLocation } from '../../src/context/LocationContext';
@@ -130,6 +131,7 @@ export default function HomeScreen() {
           onOpenCorridor={openCorridor}
           onOpenMap={openMap}
         />
+        {my.anchor ? <PartnerNearbySection stop={my.anchor} max={PARTNER_HOME_MAX} /> : null}
         {state !== 'loading' && state !== 'locating' ? (
           <View style={styles.section}>
             <View style={styles.sectionHead}>

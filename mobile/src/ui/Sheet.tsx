@@ -17,10 +17,14 @@ interface SheetProps {
   children?: React.ReactNode;
   /** Shows the close button (48) at the top right. */
   closeButton?: boolean;
+  /** Shown left of the title, e.g. a category tile. */
+  lead?: React.ReactNode;
+  /** Stays at the bottom under the scrolling content, e.g. the sheet's primary action. */
+  footer?: React.ReactNode;
 }
 
 /** Modal bottom sheet over a scrim: handle, optional title, content. Back, scrim tap and pulling the top down close it. */
-export function Sheet({ visible, onClose, title, subtitle, children, closeButton }: SheetProps) {
+export function Sheet({ visible, onClose, title, subtitle, children, closeButton, lead, footer }: SheetProps) {
   const { c } = useTheme();
   const { t } = useI18n();
   const insets = useSafeAreaInsets();
@@ -73,6 +77,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, closeButton
             </View>
             {title || closeButton ? (
               <View style={styles.head}>
+                {lead}
                 <View style={styles.headText}>
                   {title ? <T variant="title" accessibilityRole="header">{title}</T> : null}
                   {subtitle ? <T variant="secondary" color="text2">{subtitle}</T> : null}
@@ -84,6 +89,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, closeButton
           <ScrollView bounces={false} keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
             {children}
           </ScrollView>
+          {footer ? <View style={[styles.footer, { borderTopColor: c.line }]}>{footer}</View> : null}
         </Animated.View>
       </KeyboardAvoidingView>
     </Modal>
@@ -92,6 +98,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, closeButton
 
 const styles = StyleSheet.create({
   root: { flex: 1, justifyContent: 'flex-end' },
+  footer: { borderTopWidth: 1, paddingTop: spacing.md, gap: spacing.sm },
   sheet: {
     borderTopLeftRadius: radius.lg,
     borderTopRightRadius: radius.lg,

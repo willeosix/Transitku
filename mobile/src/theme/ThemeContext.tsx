@@ -42,7 +42,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   // Native parts (keyboard, system dialogs, Modal) follow the same choice.
+  // react-native-web has no setColorScheme; there the app's own colours are all that change.
   useEffect(() => {
+    if (typeof Appearance.setColorScheme !== 'function') return;
     Appearance.setColorScheme(preference === 'system' ? 'unspecified' : preference);
   }, [preference]);
 

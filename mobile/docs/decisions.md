@@ -237,3 +237,14 @@ Newest first. Each entry: date, decision, reason, follow-up.
 - **Errors, deviation from the handoff:** the handoff says the fetch functions return `[]` on failure. They throw instead, and `fetchPartnerSpots` collects both with `Promise.allSettled` into a per-partner state (`off`, `ready`, `error`). Reason: the place sheet must show "Tips belum bisa dimuat" with "Coba lagi" (designed state), which needs to know the call failed. Screens still hide partner blocks when a partner is off or failing, and the core app never shows a partner error.
 - **Corridor order:** spots along a corridor are sorted by rating, then by distance to the route, as in the handoff. LokaCerita points have no rating and come after rated places.
 - **Not yet tested:** real partner responses through the app (both partner APIs were down when this was built: JejakBandung 530 and 1033, LokaCerita 502). Unit tests cover the mappers with recorded field shapes.
+
+## 2026-12-09: Partner place sheet and "Sekitar halte ini" (PR 2)
+
+- **Place sheet is a modal sheet:** `PartnerSpotSheet` uses the shared `Sheet` (scrim, closes on back, scrim tap or pull). The design shows it as a map sheet without a scrim. Reason: the same sheet opens from Beranda, the Peta stop sheet and (PR 4) the corridor screen, so one modal component serves all of them. The tab bar sits under the scrim while it is open.
+- **"Lihat bus ke halte terdekat"** closes the sheet and opens Peta with the `stop` parameter: the map centres on that MJT stop and opens its stop sheet with the arrivals. Without stop data the action is left out.
+- **"Lihat semua di Peta" on Beranda moves to PR 3**, because it opens the "Wisata & Cerita" layer, which PR 3 builds.
+- **Photo:** shown with its credit line only; while it loads a skeleton block takes its place, and a photo that fails to load is replaced by the category tile beside the title.
+- **Peta stop sheet:** "Sekitar halte ini" (at most 4 rows) comes after "Jadikan halte saya", so the stop's own job stays first.
+- **Local partner mock:** `scripts/partner-mock.js` (`npm run mock:partners -- <mode>`) serves the places and story points recorded on 2026-12-09 from `scripts/partner-mock-data.json`, with modes ok, slow, error, empty, jb-down and lc-down. Its reviews are sample data written for UI testing, every reviewer name starts with "Contoh"; the real API had no reviews at the time. Development only, not bundled into the app.
+- **Expo web start-up fix:** `ThemeContext` called `Appearance.setColorScheme`, which react-native-web does not have, so the web build stopped at start-up. It is now called only where it exists.
+- **Not yet tested:** the screens on a phone (with the mock or the real APIs). On web the partner data loads from the mock, but TransitKu's own API is blocked by CORS there (the browser reports `Access-Control-Allow-Origin` sent twice, `*, *`), so no stop loads and the partner blocks cannot be reached on web.
