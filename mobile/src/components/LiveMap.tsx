@@ -6,8 +6,9 @@ const MapWebView = WebView as unknown as React.ComponentType<WebViewProps & { re
 import {
   BANDUNG_CENTER,
   MAP_FIT_MAX_ZOOM,
+  MAP_DETAIL_ZOOM,
   MAP_HEADING_MIN_M,
-  MAP_STOP_ICON_ZOOM,
+  MAP_STOP_ZOOM,
   MAP_STOP_MARKER_LIMIT,
   MAP_USER_ZOOM,
 } from '../config/constants';
@@ -22,8 +23,9 @@ import {
 } from '../config/mapStyle';
 import { svgData } from '../icons/svgData';
 import { directionsOf } from '../logic/direction';
-import { bearingDeg, distanceKm, LatLng } from '../logic/geo';
+import { LatLng } from '../logic/geo';
 import { isHexColor, operatorOf, plateTextColor } from '../logic/plate';
+import { directionKey, headingFromMove, headingOnLine, routeLines } from '../logic/route';
 import { crowdLevel } from '../logic/vehicles';
 import { useTheme } from '../theme/ThemeContext';
 import { Corridor, CrowdStatus, Stop, Vehicle } from '../types/transit';
@@ -67,7 +69,7 @@ function escapeHtml(text: string): string {
   return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }
 
-function buildHtml(dark: boolean, stopIcon: string): string {
+function buildHtml(dark: boolean, stopIcon: string, busIcon: string): string {
   // The inverted raster tiles are only the fallback; the vector map has its own dark style.
   const tileFilter = dark ? 'filter: invert(1) hue-rotate(180deg) brightness(0.85) contrast(0.9);' : '';
   const theme = dark ? 'dark' : 'light';
@@ -87,16 +89,25 @@ html,body,#map{margin:0;padding:0;width:100%;height:100%;background:${dark ? '#1
 .raster .leaflet-tile-pane{${tileFilter}}
 .leaflet-control-attribution{font-size:11px!important;background:${dark ? 'rgba(20,28,46,.85)' : 'rgba(255,255,255,.85)'}!important;color:${dark ? '#A3ADC2' : '#5B6478'}!important;}
 .leaflet-control-attribution a{color:inherit!important;}
-.bus{display:flex;align-items:center;gap:4px;padding:3px 6px 3px 3px;border-radius:999px;background:${dark ? '#141C2E' : '#FFFFFF'};border:1px solid ${dark ? '#26324A' : '#D9DFEA'};box-shadow:0 1px 4px rgba(0,0,0,.3);white-space:nowrap;transform:translate(-50%,-50%);position:absolute;}
-.bus.sel{border:2px solid ${dark ? '#7AA2FF' : '#1D4FC4'};}
+.bus{position:absolute;width:44px;height:44px;transform:translate(-50%,-50%);}
 .bus.dim{opacity:.45;}
-.code{font:600 12px/16px sans-serif;padding:2px 8px;border-radius:999px;}
-.bus svg{width:24px;height:24px;display:block;}
-.dir{display:block;width:14px;height:14px;margin-left:-2px;}
-.dir svg{width:14px;height:14px;}
-.stop{width:32px;height:32px;border-radius:8px;display:flex;align-items:center;justify-content:center;background:${dark ? '#141C2E' : '#FFFFFF'};border:1px solid ${dark ? '#26324A' : '#D9DFEA'};box-shadow:0 1px 3px rgba(0,0,0,.25);transform:translate(-50%,-50%);position:absolute;}
-.stop.sel{border:2px solid ${dark ? '#7AA2FF' : '#1D4FC4'};}
-.stop svg{width:24px;height:24px;display:block;}
+.top{position:absolute;left:8px;top:8px;width:28px;height:28px;filter:drop-shadow(0 1px 2px rgba(0,0,0,.4));}
+.top svg{width:28px;height:28px;display:block;}
+.far .top{left:12px;top:12px;width:20px;height:20px;}
+.far .top svg{width:20px;height:20px;}
+.bus.sel .top{filter:drop-shadow(0 0 2px ${dark ? '#7AA2FF' : '#1D4FC4'}) drop-shadow(0 0 1px ${dark ? '#7AA2FF' : '#1D4FC4'});}
+.lbl{position:absolute;left:22px;top:38px;transform:translateX(-50%);display:flex;align-items:center;gap:4px;padding:2px 4px 2px 2px;border-radius:999px;background:${dark ? '#141C2E' : '#FFFFFF'};border:1px solid ${dark ? '#26324A' : '#D9DFEA'};box-shadow:0 1px 3px rgba(0,0,0,.3);white-space:nowrap;}
+.lbl svg{width:20px;height:20px;display:block;}
+.far .lbl{display:none;}
+.code{font:600 12px/16px sans-serif;padding:1px 6px;border-radius:999px;}
+/* Selected bus: a small message box above the bus, its arrow pointing at the bus. */
+.bus.sel .lbl,.far .bus.sel .lbl{display:flex;top:auto;bottom:44px;padding:4px 6px 4px 4px;border-radius:8px;border-color:${dark ? '#7AA2FF' : '#1D4FC4'};box-shadow:0 2px 6px rgba(0,0,0,.3);}
+.far .bus.sel .lbl{bottom:40px;}
+.bus.sel .lbl::after{content:'';position:absolute;left:50%;bottom:-6px;width:10px;height:10px;background:${dark ? '#141C2E' : '#FFFFFF'};border-right:1px solid ${dark ? '#7AA2FF' : '#1D4FC4'};border-bottom:1px solid ${dark ? '#7AA2FF' : '#1D4FC4'};transform:translateX(-50%) rotate(45deg);}
+.stop{position:absolute;width:44px;height:44px;transform:translate(-50%,-50%);display:flex;align-items:center;justify-content:center;}
+.stop i{width:22px;height:22px;border-radius:6px;display:flex;align-items:center;justify-content:center;background:${dark ? '#141C2E' : '#FFFFFF'};border:1px solid ${dark ? '#26324A' : '#D9DFEA'};box-shadow:0 1px 2px rgba(0,0,0,.25);}
+.stop.sel i{border:2px solid ${dark ? '#7AA2FF' : '#1D4FC4'};}
+.stop svg{width:16px;height:16px;display:block;}
 .me{width:14px;height:14px;border-radius:50%;background:${dark ? '#7AA2FF' : '#1D4FC4'};border:2px solid #fff;box-shadow:0 0 0 6px rgba(29,79,196,.25);transform:translate(-50%,-50%);position:absolute;}
 </style></head><body><div id="map"></div>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -114,13 +125,16 @@ else{fetch(BASE.url).then(function(r){if(!r.ok)throw new Error('style '+r.status
  L.maplibreGL({style:st,attributionControl:{customAttribution:BASE.attribution}}).addTo(map);}).catch(rasterBase);}
 var routes=L.layerGroup().addTo(map),stops=L.layerGroup().addTo(map),buses=L.layerGroup().addTo(map),me=L.layerGroup().addTo(map);
 var fitted=false,atUser=false,lastFit='',stopData=[],stopSel=null;
-var STOP_ICON=${JSON.stringify(stopIcon)};
-function drawStops(){stops.clearLayers();var big=map.getZoom()>=${MAP_STOP_ICON_ZOOM};
- stopData.forEach(function(s){var sel=stopSel===s.id,m;
-  if(big){m=L.marker([s.lat,s.lng],{icon:L.divIcon({className:'',html:'<div class="stop'+(sel?' sel':'')+'">'+STOP_ICON+'</div>',iconSize:[0,0]}),zIndexOffset:sel?900:-100,keyboard:false});}
-  else{m=L.circleMarker([s.lat,s.lng],{radius:sel?9:5,color:'${dark ? '#E8EEFF' : '#0F1A33'}',weight:sel?3:2,fillColor:'${dark ? '#141C2E' : '#FFFFFF'}',fillOpacity:1});}
+var STOP_ICON=${JSON.stringify(stopIcon)},BUS_ICON=${JSON.stringify(busIcon)};
+function isFar(){return map.getZoom()<${MAP_DETAIL_ZOOM};}
+// Below MAP_STOP_ZOOM only a selected stop stays on the map, so the user still sees what they picked.
+function drawStops(){stops.clearLayers();var far=map.getZoom()<${MAP_STOP_ZOOM};
+ stopData.forEach(function(s){var sel=stopSel===s.id;if(far&&!sel)return;
+  var m=L.marker([s.lat,s.lng],{icon:L.divIcon({className:'',html:'<div class="stop'+(sel?' sel':'')+'"><i>'+STOP_ICON+'</i></div>',iconSize:[0,0]}),zIndexOffset:sel?900:-100,keyboard:false});
   m.on('click',function(e){L.DomEvent.stopPropagation(e);post({kind:'stop',id:s.id});});m.addTo(stops);});}
-map.on('zoomend',drawStops);
+// The bus labels are shown or hidden with one class on the map, without drawing the markers again.
+function setDetail(){document.getElementById('map').classList.toggle('far',isFar());}
+map.on('zoomend',function(){setDetail();drawStops();});setDetail();
 function post(m){if(window.ReactNativeWebView){window.ReactNativeWebView.postMessage(JSON.stringify(m));}}
 map.on('click',function(){post({kind:null});});
 function decode(str){var i=0,lat=0,lng=0,out=[];while(i<str.length){var b,s=0,r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5;}while(b>=32);lat+=(r&1)?~(r>>1):(r>>1);s=0;r=0;do{b=str.charCodeAt(i++)-63;r|=(b&31)<<s;s+=5;}while(b>=32);lng+=(r&1)?~(r>>1):(r>>1);out.push([lat/1e5,lng/1e5]);}return out;}
@@ -134,7 +148,7 @@ window.update=function(p){
  stopData=p.stops||[];stopSel=p.sel&&p.sel.kind==='stop'?p.sel.id:null;
  stopData.forEach(function(s){bounds.push([s.lat,s.lng]);});drawStops();
  (p.buses||[]).forEach(function(v){var sel=p.sel&&p.sel.kind==='bus'&&p.sel.id===v.id;
-  var html='<div class="bus'+(sel?' sel':'')+(v.dim?' dim':'')+'"><span class="code" style="background:'+v.fill+';color:'+v.text+'">'+v.label+'</span>'+v.icon+(v.heading===null?'':'<span class="dir" style="transform:rotate('+v.heading+'deg)"><svg viewBox="0 0 16 16"><path d="M8 1L14 15L8 11L2 15Z" fill="'+v.arrow+'"/></svg></span>')+'</div>';
+  var html='<div class="bus'+(sel?' sel':'')+(v.dim?' dim':'')+'"><div class="top" style="color:'+v.fill+';transform:rotate('+(v.heading||0)+'deg)">'+BUS_ICON+'</div><div class="lbl"><span class="code" style="background:'+v.fill+';color:'+v.text+'">'+v.label+'</span>'+v.icon+'</div></div>';
   var m=L.marker([v.lat,v.lng],{icon:L.divIcon({className:'',html:html,iconSize:[0,0]}),zIndexOffset:sel?1000:0,keyboard:false});
   m.on('click',function(e){L.DomEvent.stopPropagation(e);post({kind:'bus',id:v.id});});m.addTo(buses);if(!v.dim)bounds.push([v.lat,v.lng]);});
  if(p.user){L.marker([p.user.latitude,p.user.longitude],{icon:L.divIcon({className:'',html:'<div class="me"></div>',iconSize:[0,0]}),interactive:false}).addTo(me);}
@@ -147,7 +161,11 @@ post({kind:'ready'});
 </script></body></html>`;
 }
 
-/** OpenFreeMap base map with corridor lines, stops and bus markers (white pill + plate + passenger icon). */
+/**
+ * OpenFreeMap base map with corridor lines, stops and buses seen from above, turned to their direction.
+ * From MAP_DETAIL_ZOOM each bus gets a label (corridor or plate) with a crowding badge; from MAP_STOP_ZOOM the stops appear.
+ * A selected bus shows its label as a small message box pointing at the bus.
+ */
 export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
   {
     corridors,
@@ -172,9 +190,11 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
   const { c, scheme } = useTheme();
   const webRef = useRef<WebView>(null);
   const ready = useRef(false);
-  const html = useMemo(() => buildHtml(scheme === 'dark', svgData.halte[scheme]), [scheme]);
+  const html = useMemo(() => buildHtml(scheme === 'dark', svgData.halte[scheme], svgData['bus-atas'][scheme]), [scheme]);
   const corridorById = useMemo(() => new Map(corridors.map((k) => [k.id, k])), [corridors]);
-  const stopById = useMemo(() => new Map(stops.map((s) => [s.id, s])), [stops]);
+  const lines = useMemo(() => routeLines(corridors), [corridors]);
+  /** Last position and direction of each bus, for buses off their line (direction from their last move). */
+  const lastMove = useRef(new Map<string, { at: LatLng; heading: number | null }>());
 
   const payload = useMemo(() => {
     const fillOf = (k?: Corridor) =>
@@ -200,10 +220,16 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
           const k = corridorById.get(v.corridor) ?? v.expand?.corridor;
           const fill = fillOf(k);
           const level = levelOf(v);
-          // Direction of travel: towards the next stop. Unknown when the next stop is empty.
-          const next = v.expand?.next_stop ?? (v.next_stop ? stopById.get(v.next_stop) : undefined);
-          const heading =
-            next && distanceKm(v, next) * 1000 >= MAP_HEADING_MIN_M ? Math.round(bearingDeg(v, next)) : null;
+          // Direction of travel: along the line of its own direction; off that line, from the bus's last move.
+          const prev = lastMove.current.get(v.id);
+          const moved = prev ? headingFromMove(prev.at, v, MAP_HEADING_MIN_M) : null;
+          const moveHeading = moved ?? prev?.heading ?? null;
+          lastMove.current.set(v.id, {
+            at: !prev || moved !== null ? { latitude: v.latitude, longitude: v.longitude } : prev.at,
+            heading: moveHeading,
+          });
+          const onLine = v.off_route ? null : headingOnLine(v, lines.get(directionKey(v.corridor, v.toward)) ?? []);
+          const heading = onLine ?? moveHeading;
           // No crowding icon for an off-route bus: the model value means nothing there.
           const icon = v.off_route
             ? ''
@@ -213,8 +239,7 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
             lat: v.latitude,
             lng: v.longitude,
             label: escapeHtml(busLabel === 'plate' ? v.plate_number : `${operatorOf(k)} ${k?.code ?? ''}`.trim()),
-            heading,
-            arrow: c.text,
+            heading: heading === null ? null : Math.round(heading),
             fill,
             text: plateTextColor(fill),
             icon,
@@ -232,7 +257,7 @@ export const LiveMap = forwardRef<LiveMapHandle, LiveMapProps>(function LiveMap(
     focusCorridorId,
     focusToward,
     corridorById,
-    stopById,
+    lines,
     bottomInset,
     topInset,
     startAtUser,

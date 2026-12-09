@@ -77,14 +77,16 @@ export const SNACKBAR_MS = 4_000;
 /** Map. */
 export const MAP_STOP_MARKER_LIMIT = 500;
 export const MAP_FIT_MAX_ZOOM = 15;
-/** From this zoom level stops are drawn as halte icons; below it as small dots. */
-export const MAP_STOP_ICON_ZOOM = 16;
+/** From this zoom each bus gets its label and crowding badge; below it only the bus seen from above. */
+export const MAP_DETAIL_ZOOM = 15;
+/** From this zoom the stops appear as halte icons. Bandung stops sit close together, so only at street level. */
+export const MAP_STOP_ZOOM = 16;
 /**
  * A bus farther than this from the line of its own direction is off its route (depot trip, detour).
  * Same value as OFF_ROUTE_KM in backend/transit_logic.py.
  */
 export const OFF_ROUTE_M = 300;
-/** No heading arrow when the bus is closer than this to its next stop: the direction is not reliable. */
+/** A bus off its line takes its direction from its last move, only when it moved at least this far (GPS noise). */
 export const MAP_HEADING_MIN_M = 15;
 /** Peta list sheet: open height, and the pulled-down height that keeps its title visible. */
 export const MAP_SHEET_EXPANDED = 360;
