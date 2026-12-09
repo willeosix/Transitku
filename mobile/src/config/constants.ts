@@ -127,3 +127,27 @@ export const STORAGE_KEYS = {
   myStopPrefix: '@transitku/my_stop/',
   reportDraft: '@transitku/report_draft',
 } as const;
+
+// Partner APIs (JejakBandung places, LokaCerita story points). Their data is small and changes rarely.
+/** Timeout for partner calls: short, so a slow partner never holds up the app. */
+export const PARTNER_TIMEOUT_MS = 4000;
+/** Partner data is loaded once and reused for this long (reloaded when the app returns after it). */
+export const PARTNER_CACHE_MS = 15 * 60 * 1000;
+/** A JejakBandung place counts as "around this stop" within this walking-distance radius. */
+export const PARTNER_STOP_RADIUS_M = 500;
+/** A LokaCerita story point counts as "around this stop" within this radius. */
+export const PARTNER_STORY_RADIUS_M = 400;
+/** A place counts as "along the corridor" within this radius of any of its stops. */
+export const PARTNER_CORRIDOR_RADIUS_M = 400;
+/** Places listed around one stop (map stop sheet). */
+export const PARTNER_NEARBY_MAX = 4;
+/** Places listed around the user's stop on Beranda; the rest are one tap away on Peta. */
+export const PARTNER_HOME_MAX = 3;
+/** Verified visitor tips shown in the place sheet. */
+export const PARTNER_TIPS_COUNT = 2;
+/** JejakBandung page size: about 25 places today, so one page holds them all. */
+export const JB_PLACES_PAGE_SIZE = 100;
+/** LokaCerita city filter. */
+export const LC_CITY = 'bandung';
+/** Walking pace for "n mnt jalan" (about 4.5 km/h). */
+export const WALK_M_PER_MIN = 75;

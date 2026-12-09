@@ -347,4 +347,8 @@ export const en: Record<StringKey, string> = {
 
   'notFound.title': 'Page not found',
   'notFound.action': 'Back to Home',
+  // Partner places (JejakBandung) cost
+  'partner.cost.free': 'Free',
+  'partner.cost.freeUpTo': 'Free to {max}',
+  'partner.cost.range': '{min} to {max}',
 };
