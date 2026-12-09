@@ -1,15 +1,18 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, Keyboard, ScrollView, StyleSheet, View } from 'react-native';
+import { BackHandler, Keyboard, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LiveMap, LiveMapHandle, MapSelection } from '../../src/components/LiveMap';
 import { PartnerNearbySection } from '../../src/components/PartnerNearby';
+import { PartnerSearchRow } from '../../src/components/PartnerParts';
+import { PartnerSpotSheet } from '../../src/components/PartnerSpotSheet';
 import { BusRow, CorridorRow, DividerRow, RouteText, useHoursText } from '../../src/components/Rows';
 import { MAP_SHEET_COLLAPSED, MAP_SHEET_EXPANDED, NEXT_BUSES_COUNT, STOP_CLUSTER_RADIUS_M } from '../../src/config/constants';
 import { useAuth } from '../../src/context/AuthContext';
 import { useLiveData } from '../../src/context/LiveDataContext';
 import { useLocation } from '../../src/context/LocationContext';
 import { useMyStop } from '../../src/context/MyStopContext';
+import { usePartnerData } from '../../src/context/PartnerDataContext';
 import { useMyShelter } from '../../src/hooks/useMyShelter';
 import { useStopArrivals } from '../../src/hooks/useStopArrivals';
 import { useI18n } from '../../src/i18n';
@@ -18,12 +21,14 @@ import { formatRupiah, noBreakHyphens } from '../../src/logic/format';
 import { defaultDirection, directionsOf } from '../../src/logic/direction';
 import { distanceKm } from '../../src/logic/geo';
 import { stopReport } from '../../src/logic/liveReports';
+import { spotKey, spotSearchResults } from '../../src/logic/partners';
 import { onRoute } from '../../src/logic/route';
 import { filterCorridors } from '../../src/logic/search';
 import { hasKnownEta } from '../../src/logic/vehicles';
 import { scheduleArrivalReminder } from '../../src/services/notificationService';
 import { useTheme } from '../../src/theme/ThemeContext';
 import { radius, spacing, TOUCH } from '../../src/theme/tokens';
+import { PartnerSpot } from '../../src/types/partner';
 import { Corridor, Stop, Vehicle } from '../../src/types/transit';
 import { Button } from '../../src/ui/Button';
 import { DirectionPicker } from '../../src/ui/DirectionPicker';
@@ -54,33 +59,62 @@ export default function MapScreen() {
   const my = useMyShelter();
   const [selection, setSelection] = useState<MapSelection>(null);
   const [sheetOpen, setSheetOpen] = useState(true);
-  // Tapping a bus or stop opens the sheet so its details are visible.
-  const select = useCallback((next: MapSelection) => {
-    setSelection(next);
-    if (next) setSheetOpen(true);
-  }, []);
+  const partner = usePartnerData();
+  // "Wisata & Cerita" layer: off by default, not kept after the app closes.
+  const [layerOn, setLayerOn] = useState(false);
+  const [openSpot, setOpenSpot] = useState<PartnerSpot | null>(null);
+  const spotByKey = useMemo(() => new Map(partner.spots.map((s) => [spotKey(s), s])), [partner.spots]);
+  // Tapping a bus or stop opens the sheet so its details are visible; a partner pin opens the place sheet.
+  const select = useCallback(
+    (next: MapSelection) => {
+      if (next?.kind === 'place') {
+        setOpenSpot(spotByKey.get(next.id) ?? null);
+        return;
+      }
+      setSelection(next);
+      if (next) setSheetOpen(true);
+    },
+    [spotByKey]
+  );
   const [snack, setSnack] = useState<string | null>(null);
   const hideSnack = useCallback(() => setSnack(null), []);
 
   // Opened on a given stop (from a partner place sheet): centre on it and open its sheet.
-  const params = useLocalSearchParams<{ stop?: string }>();
+  const params = useLocalSearchParams<{ stop?: string; layer?: string }>();
   const stopParam = typeof params.stop === 'string' ? params.stop : '';
+  const layerParam = params.layer === 'partners';
+  // Opened from "Lihat semua di Peta" on Beranda: turn the partner layer on.
+  useEffect(() => {
+    if (!layerParam) return;
+    setLayerOn(true);
+    router.setParams({ layer: undefined });
+  }, [layerParam, router]);
+  const openStop = useCallback(
+    (target: Stop) => {
+      Keyboard.dismiss();
+      setFocusId(null);
+      select({ kind: 'stop', id: target.id });
+      mapRef.current?.centerOn(target);
+    },
+    [select]
+  );
   useEffect(() => {
     if (!stopParam) return;
     const target = live.stops.find((s) => s.id === stopParam);
     if (!target) return; // Waits for the stop list; runs again when it arrives.
-    Keyboard.dismiss();
-    setFocusId(null);
     setQuery('');
-    select({ kind: 'stop', id: target.id });
-    mapRef.current?.centerOn(target);
+    openStop(target);
     // Clear the parameter so the same stop can be opened again later.
     router.setParams({ stop: undefined });
-  }, [stopParam, live.stops, select, router]);
+  }, [stopParam, live.stops, openStop, router]);
 
   const crowdOf = useBusCrowd();
   const levelOf = useCallback((v: Vehicle) => crowdOf(v).level, [crowdOf]);
   const listed = useMemo(() => filterCorridors(live.corridors, query), [live.corridors, query]);
+  const places = useMemo(
+    () => spotSearchResults(partner.spots, query, live.stops, live.corridors),
+    [partner.spots, query, live.stops, live.corridors]
+  );
   // A focused corridor shows only its own buses and stops in one direction; other lines stay as faded context.
   const inFocus = useCallback(
     (item: { corridor: string; toward: string }) => item.corridor === focusId && item.toward === focusToward,
@@ -149,8 +183,9 @@ export default function MapScreen() {
         fitKey={focusId ? `${focusId}:${focusToward}` : undefined}
         levelOf={levelOf}
         user={location.permission === 'granted' ? location.position : null}
-        selection={selection}
+        selection={openSpot ? { kind: 'place', id: spotKey(openSpot) } : selection}
         onSelect={select}
+        spots={layerOn && !failed ? partner.spots : undefined}
         bottomInset={320}
         topInset={56}
         startAtUser={location.inBandung}
@@ -160,6 +195,26 @@ export default function MapScreen() {
         <View style={[styles.floating, styles.status, { backgroundColor: c.surface, borderColor: c.border }]}>
           {live.liveState === 'loading' ? <Skeleton width={120} height={20} /> : <LiveStatus short />}
         </View>
+        {partner.spots.length > 0 && !failed ? (
+          <Pressable
+            accessibilityRole="switch"
+            accessibilityLabel={t('partner.layer.label')}
+            accessibilityHint={layerOn ? t('partner.layer.hintOn') : t('partner.layer.hintOff')}
+            accessibilityState={{ checked: layerOn }}
+            onPress={() => setLayerOn((on) => !on)}
+            style={({ pressed }) => [
+              styles.floating,
+              styles.layerChip,
+              layerOn
+                ? { backgroundColor: c.primarySoft, borderColor: c.primary }
+                : { backgroundColor: c.surface, borderColor: c.border },
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <Icon name={layerOn ? 'centang' : 'cerita'} size={24} />
+            <T variant="secondaryStrong" style={{ color: layerOn ? c.onPrimarySoft : c.text }}>{t('partner.layer.label')}</T>
+          </Pressable>
+        ) : null}
       </View>
 
       <View style={styles.bottom} pointerEvents="box-none">
@@ -250,7 +305,7 @@ export default function MapScreen() {
                   />
                   {live.corridors.length === 0 ? (
                     <T variant="secondary" color="text2">{t('map.empty')}</T>
-                  ) : listed.length === 0 ? (
+                  ) : listed.length === 0 && places.length === 0 ? (
                     <T variant="secondary" color="text2">{t('map.noMatch', { query: query.trim() })}</T>
                   ) : null}
                   {listed.map((k, i) => (
@@ -264,6 +319,24 @@ export default function MapScreen() {
                       last={i === listed.length - 1}
                     />
                   ))}
+                  {places.length > 0 ? (
+                    <View style={styles.placeHead}>
+                      <T variant="bodyStrong" accessibilityRole="header">{t('partner.search.title')}</T>
+                      <T variant="secondary" color="text2" tabular>{t('partner.search.count', { n: places.length })}</T>
+                    </View>
+                  ) : null}
+                  {places.map((result, i) => (
+                    <PartnerSearchRow
+                      key={spotKey(result.spot)}
+                      result={result}
+                      corridorById={corridorById}
+                      last={i === places.length - 1}
+                      onPress={() => {
+                        Keyboard.dismiss();
+                        setOpenSpot(result.spot);
+                      }}
+                    />
+                  ))}
                 </>
               )}
             </ScrollView>
@@ -271,6 +344,7 @@ export default function MapScreen() {
         </DraggableSheet>
       </View>
       <Snackbar message={snack} onHide={hideSnack} bottom={spacing.lg} />
+      <PartnerSpotSheet spot={openSpot} onClose={() => setOpenSpot(null)} />
     </View>
   );
 }
@@ -526,6 +600,15 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   status: { flexShrink: 1 },
+  layerChip: { flexDirection: 'row', alignItems: 'center', gap: spacing.xs, paddingLeft: spacing.sm },
+  placeHead: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'baseline',
+    flexWrap: 'wrap',
+    gap: spacing.sm,
+    paddingTop: spacing.md,
+  },
   bottom: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   mapFoot: {
     flexDirection: 'row',

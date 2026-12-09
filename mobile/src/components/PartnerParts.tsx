@@ -2,11 +2,13 @@ import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Icon, IconName } from '../icons/Icon';
-import { distanceParts } from '../logic/format';
-import { formatCostRange, formatRating, hasStory, spotDisplayName, SpotDistance } from '../logic/partners';
+import { distanceParts, noBreakHyphens } from '../logic/format';
+import { formatCostRange, formatRating, hasStory, spotDisplayName, SpotDistance, SpotSearchResult } from '../logic/partners';
 import { useTheme } from '../theme/ThemeContext';
 import { radius, spacing } from '../theme/tokens';
 import { PartnerCategory, PartnerSpot } from '../types/partner';
+import { Corridor } from '../types/transit';
+import { PlateChip } from '../ui/Plate';
 import { T } from '../ui/T';
 import { DividerRow } from './Rows';
 
@@ -112,6 +114,55 @@ export function PartnerSpotRow({ item, last, onPress }: { item: SpotDistance; la
           <View style={styles.tagRow}>
             {spot.hiddenGem ? <SpotTag label={t('partner.hiddenGem')} /> : null}
             {spot.source === 'jejakbandung' && hasStory(spot) ? <SpotTag label={t('partner.hasStory')} icon="cerita" kind="line" /> : null}
+          </View>
+        ) : null}
+      </View>
+      <Icon name="buka" size={24} />
+    </DividerRow>
+  );
+}
+
+/** Peta search row (Ide 2): place, its source, the nearest MJT stop and the corridors there; opens the place sheet. */
+export function PartnerSearchRow({
+  result,
+  corridorById,
+  last,
+  onPress,
+}: {
+  result: SpotSearchResult;
+  corridorById: Map<string, Corridor>;
+  last?: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useI18n();
+  const w = useSpotWords();
+  const { spot, nearest } = result;
+  const source =
+    spot.source === 'lokacerita'
+      ? t('partner.search.source.lokacerita')
+      : hasStory(spot)
+        ? t('partner.search.source.both')
+        : t('partner.search.source.jejakbandung');
+  const stopText = nearest
+    ? t('partner.search.stop', { stop: noBreakHyphens(nearest.stop.name), min: nearest.walkMin })
+    : t('partner.search.noStop');
+  const corridors = result.corridorIds.map((id) => corridorById.get(id)).filter((k): k is Corridor => Boolean(k));
+  return (
+    <DividerRow
+      last={last}
+      onPress={onPress}
+      accessibilityLabel={`${w.name(spot)}, ${source}, ${stopText}`}
+    >
+      <CategoryTile spot={spot} />
+      <View style={styles.rowBody}>
+        <T variant="body" style={styles.name}>{w.name(spot)}</T>
+        <T variant="secondary" color="text2">{source}</T>
+        <Meta icon="halte" text={stopText} />
+        {corridors.length > 0 ? (
+          <View style={styles.tagRow}>
+            {corridors.map((k) => (
+              <PlateChip key={k.id} corridor={k} />
+            ))}
           </View>
         ) : null}
       </View>
