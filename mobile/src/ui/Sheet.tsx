@@ -13,7 +13,8 @@ interface SheetProps {
   visible: boolean;
   onClose: () => void;
   title?: string;
-  subtitle?: string;
+  /** Text, or a node such as a line of icon + text. */
+  subtitle?: React.ReactNode;
   children?: React.ReactNode;
   /** Shows the close button (48) at the top right. */
   closeButton?: boolean;
@@ -80,7 +81,7 @@ export function Sheet({ visible, onClose, title, subtitle, children, closeButton
                 {lead}
                 <View style={styles.headText}>
                   {title ? <T variant="title" accessibilityRole="header">{title}</T> : null}
-                  {subtitle ? <T variant="secondary" color="text2">{subtitle}</T> : null}
+                  {typeof subtitle === 'string' ? <T variant="secondary" color="text2">{subtitle}</T> : subtitle ?? null}
                 </View>
                 {closeButton ? <IconButton icon="tutup" label={t('common.close')} onPress={onClose} /> : null}
               </View>

@@ -415,10 +415,12 @@ function Arrivals({
             <View style={styles.heroEta}>
               <T variant="hero" style={{ color: c.text }}>{first.minutes}</T>
               <T variant="body" color="text2">{t('common.minLater')}</T>
+              <View style={styles.heroInfo}>
+                <Tag kind="estimate" />
+              </View>
             </View>
             <View style={styles.heroTags}>
               <BusCrowd vehicle={first.vehicle} kind="chip" />
-              <Tag kind="estimate" />
             </View>
           </View>
         </Pressable>
@@ -574,6 +576,7 @@ const styles = StyleSheet.create({
   ledText: { flex: 1, letterSpacing: 1.6 },
   heroBody: { padding: spacing.lg, paddingTop: spacing.sm, gap: spacing.md },
   heroEta: { flexDirection: 'row', alignItems: 'baseline', gap: spacing.sm },
+  heroInfo: { alignSelf: 'center' },
   heroTags: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: spacing.sm },
   advice: { padding: spacing.lg, gap: spacing.md },
   queue: { padding: spacing.lg, gap: spacing.xs, borderTopWidth: StyleSheet.hairlineWidth },

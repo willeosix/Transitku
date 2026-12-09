@@ -5,6 +5,7 @@ import { interpolate } from '../../i18n/interpolate';
 import { PartnerSpot } from '../../types/partner';
 import { Corridor } from '../../types/transit';
 import {
+  byRating,
   costRange,
   filterPartnerSpots,
   formatCostRange,
@@ -265,6 +266,10 @@ describe('spotSearchResults', () => {
   it('keeps the place without a stop while stops are not loaded', () => {
     expect(spotSearchResults(spots, 'braga', [], corridors)).toEqual([{ spot: spots[0], nearest: null, corridorIds: [] }]);
   });
+  it('lists every place best rated first for an empty query when asked to', () => {
+    const rated = [place('B', 0, { ratingScore: 4.1 }), place('A', 0), place('C', 0, { ratingScore: 4.6 })];
+    expect(spotSearchResults(rated, '', stops, corridors, 10, true).map((r) => r.spot.id)).toEqual(['C', 'B', 'A']);
+  });
   it('stops at the given number of results', () => {
     const many = [1, 2, 3].map((n) => place(`Museum ${n}`, n * 10));
     expect(spotSearchResults(many, 'museum', stops, corridors, 2)).toHaveLength(2);
@@ -277,5 +282,12 @@ describe('pinShape', () => {
     expect(pinShape(place('Braga', 0))).toBe('round');
     expect(pinShape(point('Aula Barat', 0))).toBe('square');
     expect(pinShape(merged[0])).toBe('pill');
+  });
+});
+
+describe('byRating', () => {
+  it('puts unrated places last and sorts ties by name', () => {
+    const spots = [place('Taman', 0), place('Museum', 0, { ratingScore: 4.4 }), place('Alun', 0), place('Braga', 0, { ratingScore: 4.4 })];
+    expect(byRating(spots).map((s) => s.id)).toEqual(['Braga', 'Museum', 'Alun', 'Taman']);
   });
 });
