@@ -6,6 +6,7 @@ import { AuthProvider } from '../src/context/AuthContext';
 import { LiveDataProvider } from '../src/context/LiveDataContext';
 import { LocationProvider } from '../src/context/LocationContext';
 import { MyStopProvider } from '../src/context/MyStopContext';
+import { PartnerDataProvider } from '../src/context/PartnerDataContext';
 import { MyShelterProvider } from '../src/hooks/useMyShelter';
 import { I18nProvider } from '../src/i18n';
 import { ThemeProvider, useTheme } from '../src/theme/ThemeContext';
@@ -39,9 +40,11 @@ export default function RootLayout() {
             <MyStopProvider>
               <LocationProvider>
                 <LiveDataProvider>
-                  <MyShelterProvider>
-                    <RootStack />
-                  </MyShelterProvider>
+                  <PartnerDataProvider>
+                    <MyShelterProvider>
+                      <RootStack />
+                    </MyShelterProvider>
+                  </PartnerDataProvider>
                 </LiveDataProvider>
               </LocationProvider>
             </MyStopProvider>

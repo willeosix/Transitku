@@ -361,6 +361,10 @@ export const id = {
   // Not found
   'notFound.title': 'Halaman tidak ditemukan',
   'notFound.action': 'Kembali ke Beranda',
+  // Partner places (JejakBandung) cost
+  'partner.cost.free': 'Gratis',
+  'partner.cost.freeUpTo': 'Gratis sampai {max}',
+  'partner.cost.range': '{min} sampai {max}',
 } as const;
 
 export type StringKey = keyof typeof id;

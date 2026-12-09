@@ -2,7 +2,7 @@
 
 Source of truth for the mobile UI redesign (phase 1). The design file lives outside the repo (`design/transitku-design.figcraft`, FigCraft). This document holds the rules and tokens the code must follow. `src/theme/tokens.ts` still holds the old values and will be updated when the screens are rebuilt.
 
-Status: icons v4, state illustrations, the component sheet and the Beranda screen (normal and "bus padat", light and dark) are designed. Beranda states (section 7) are designed in light and dark mode. Peta (section 8), Laporan (section 9) and Akun (section 10) and their states are designed in light and dark mode. All of these screens are implemented in `mobile/` (2026-12-07; see decisions.md for deviations). Not yet designed in the design file: stops per direction on Detail koridor, "ke <toward>" under the stop name on Beranda, the Laporan sign-in sheet with the 401 and 429 states, the stale data banner, the "Lokasimu belum ditemukan" state, the pulled-down Peta sheet, and the Tema setting.
+Status: partner places (section 11) are designed, not yet implemented in screens. Icons v4, state illustrations, the component sheet and the Beranda screen (normal and "bus padat", light and dark) are designed. Beranda states (section 7) are designed in light and dark mode. Peta (section 8), Laporan (section 9) and Akun (section 10) and their states are designed in light and dark mode. All of these screens are implemented in `mobile/` (2026-12-07; see decisions.md for deviations). Not yet designed in the design file: stops per direction on Detail koridor, "ke <toward>" under the stop name on Beranda, the Laporan sign-in sheet with the 401 and 429 states, the stale data banner, the "Lokasimu belum ditemukan" state, the pulled-down Peta sheet, and the Tema setting.
 
 ## 1. Direction
 
@@ -262,3 +262,33 @@ Frames: light row y15000, dark row y15900 (x 0, 400, 800, 1200, 1600). Script: `
 Notes:
 - Radio buttons use the set icons `radio` / `radio-aktif` (section 5), the same as the bus picker in Kirim laporan.
 - Audit: remaining low findings are icon strokes, imported illustrations and the 999 avatar radius (a circle); the high `layout.clipped` on Offline is the 120 bottom padding under scrollable content (accepted exception).
+
+## 11. Partner places (JejakBandung, LokaCerita)
+
+Frames "Mitra / ..." in the design file: screens light row y16800, dark row y18400 (x 0 to 2400); states light row y20000, dark row y21600; icon sheets "Mitra / Ikon" at x2800. Script: `design/src/mitra.py` (screens, Beranda is copied from the designed Beranda frame), `design/src/mitra_icons.py` (icons in `design/src/mitra/`). Exports: `design/exports/mitra.png`, `mitra-dark.png`, `mitra-states.png`, `mitra-states-dark.png`, `ikon-mitra.png`. Place names, ratings, tips and walking times are sample data; the photo is a grey placeholder for the Wikimedia Commons image. Decisions: decisions.md 2026-12-09 "Partner integration".
+
+| Frame | Content | Primary action |
+|---|---|---|
+| Beranda / Sekitar halte ini | section between "Setelah itu" and "Koridor favorit": title + source line, at most 3 flat rows (48 category tile r12, name, type + cost, walk icon + "n mnt jalan, m", rating; tags "Permata tersembunyi" and "Ada cerita LokaCerita" wrap). LokaCerita rows show "Titik cerita LokaCerita, <kategori>" and "Radius n m". Text button "Lihat semua di Peta" when there are more | none (rows open the place sheet) |
+| Peta / Cari tempat | search label "Cari koridor atau tempat"; corridor results first, then "Tujuan wisata & sejarah" + count; rows: tile, name, source, halte icon + nearest MJT stop and walk time, one-line plates of its corridors | tap a row: map centres on that stop and opens its sheet |
+| Peta / Lapisan Wisata & Cerita | toggle chip "Wisata & Cerita" at the top right (off by default; on = primary soft fill, primary border, check icon). Pins: JejakBandung round (r999) with the category icon, LokaCerita square (r8) with the story icon, same place in both = pill with both icons. Selected pin: 2dp primary stroke | toggle chip |
+| Peta / Tempat JejakBandung | sheet from y96: name 20, type + area; photo r12 with the credit line under it (always shown with a photo); rating; description; facts (clock: opening hours, hourglass: visit length, money: cost); "Ramah anak / lansia / turis" outline tags with check; "Tips pengunjung terverifikasi" rows (tip, verified ring icon + name and "cocok untuk"). Action bar stays at the bottom: halte icon + "Halte MJT terdekat", stop and walk time | "Lihat bus ke halte terdekat" |
+| Peta / Titik cerita LokaCerita | tile with story icon, Indonesian name + English name; tags "LokaCerita" and category; address; primary soft note: story and quiz open in the LokaCerita app within the radius | "Lihat bus ke halte terdekat" |
+| Peta / Tempat di JejakBandung dan LokaCerita | JejakBandung content (no photo here: category tile beside the name) + the LokaCerita note | "Lihat bus ke halte terdekat" |
+| Detail koridor / Tujuan | "Tujuan di sepanjang koridor" chips (category icon + name, 40 visual in a 48 row, scrolls sideways) above the corridor map; stop rows get a trailing pin icon + "n tempat" | none (chips open the place sheet) |
+
+States:
+
+| State | What shows |
+|---|---|
+| Sekitar halte memuat | section title and three skeleton rows (tile and three bars). No spinner |
+| Tips memuat | two skeleton tip rows under the tips title |
+| Tips kosong | one line: no tips yet from visitors who checked in |
+| Tips gagal dimuat | one line saying the place info above still holds, text button "Coba lagi" |
+| Foto memuat | skeleton block in place of the photo and a skeleton credit line. A photo that fails to load falls back to the category tile |
+| Partner off or failing | no frame: every partner block is hidden and the screen looks as before. No error is shown for a partner |
+
+Notes:
+- The pin shape tells the source, so the source is never colour only. Pins are drawn only while the toggle is on, so the bus map stays as before.
+- Category icons (48 and 24): alam, sejarah, kuliner, seni-budaya, hiburan, makanan, kerajinan, fesyen, and cerita (open book) for LokaCerita and legends. Glyphs 24: centang, terverifikasi, rating, biaya, durasi, lama, alamat, radius, cari.
+- Audit: the remaining `layout.clipped` findings are the scrolling sheet content and the sideways chip row (accepted).
