@@ -1,4 +1,4 @@
-import { buildReportBody, hasGps, isListOnlyReport, isValidReport, reportBlock, validateReport } from '../reports';
+import { buildReportBody, hasGps, isDistanceExempt, isListOnlyReport, isValidReport, reportBlock, validateReport } from '../reports';
 
 describe('hasGps', () => {
   it('treats 0,0 as a report without GPS', () => {
@@ -89,5 +89,31 @@ describe('reportBlock', () => {
     const base = { report_type: 'TRAFFIC' as const, reported_status: 'RED' as const, reporter_name: '', note: '' };
     expect(buildReportBody({ ...base, location_mocked: true }).location_mocked).toBe(true);
     expect('location_mocked' in buildReportBody(base)).toBe(false);
+  });
+});
+
+describe('demo login distance exemption', () => {
+  const here = { latitude: -6.9218, longitude: 107.6071 };
+  const farAway = { latitude: -6.9318, longitude: 107.6071 }; // about 1.1 km south
+  const between = { latitude: -6.9218 - 400 / 111195, longitude: 107.6071 }; // about 400 m south
+
+  it('exempts only the demo email, ignoring case and spaces', () => {
+    expect(isDistanceExempt(' Demo@TransitKu.id ')).toBe(true);
+    expect(isDistanceExempt('rina@transitku.id')).toBe(false);
+    expect(isDistanceExempt(undefined)).toBe(false);
+  });
+  it('lets the demo login report a stop or bus from any distance', () => {
+    expect(reportBlock('QUEUE', here, farAway, null, true)).toBeNull();
+    expect(reportBlock('FULL', here, farAway, null, true)).toBeNull();
+    expect(reportBlock('FULL', here, farAway)?.kind).toBe('tooFar');
+  });
+  it('still needs GPS inside Bandung and an accurate fix', () => {
+    expect(reportBlock('QUEUE', null, farAway, null, true)?.kind).toBe('noGps');
+    expect(reportBlock('QUEUE', { latitude: -6.2, longitude: 106.8 }, farAway, null, true)?.kind).toBe('outside');
+    expect(reportBlock('QUEUE', here, farAway, 250, true)?.kind).toBe('inaccurate');
+  });
+  it('does not mark a far full-bus report as list-only', () => {
+    expect(isListOnlyReport('FULL', here, between)).toBe(true);
+    expect(isListOnlyReport('FULL', here, between, true)).toBe(false);
   });
 });

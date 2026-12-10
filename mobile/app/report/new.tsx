@@ -34,7 +34,7 @@ import { Icon, IconName } from '../../src/icons/Icon';
 import { classifyApiError, ReportRejectReason, reportRejectReason } from '../../src/logic/errors';
 import { distanceParts, noBreakHyphens } from '../../src/logic/format';
 import { distanceKm } from '../../src/logic/geo';
-import { isListOnlyReport, reportBlock, ReportErrors, validateReport } from '../../src/logic/reports';
+import { isDistanceExempt, isListOnlyReport, reportBlock, ReportErrors, validateReport } from '../../src/logic/reports';
 import { onRoute } from '../../src/logic/route';
 import { filterStops, hasStopQuery } from '../../src/logic/search';
 import { nearestStops } from '../../src/logic/stops';
@@ -194,8 +194,9 @@ export default function NewReportScreen() {
 
   const chosenBus = vehicleId ? live.vehicles.find((v) => v.id === vehicleId) ?? null : null;
   const target = type === 'QUEUE' ? stop : type === 'FULL' ? chosenBus : null;
-  const block = reportBlock(type, gps, target, location.accuracyM);
-  const listOnly = !block && isListOnlyReport(type, gps, target);
+  const skipDistance = isDistanceExempt(user?.email);
+  const block = reportBlock(type, gps, target, location.accuracyM, skipDistance);
+  const listOnly = !block && isListOnlyReport(type, gps, target, skipDistance);
   const nearGps = useMemo(() => (gps ? nearestStops(live.stops, gps, 1)[0]?.stop ?? null : null), [gps, live.stops]);
 
   const keepDraft = () => reportDraft.set({ type, level, vehicleId, stopId, note, reporterName, photoUri });

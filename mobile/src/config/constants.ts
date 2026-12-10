@@ -55,6 +55,11 @@ export const REPORT_BUS_MAX_M = 500;
 export const REPORT_BUS_TRUSTED_M = 300;
 /** A position less accurate than this (GPS accuracy radius) cannot be used for a report. */
 export const REPORT_GPS_ACCURACY_MAX_M = 100;
+/**
+ * Demo login (README section 3), lowercase: the form does not block reports by distance to the stop or bus.
+ * The server only accepts them while REPORT_DISTANCE_EXEMPT_EMAILS on transit-service lists it.
+ */
+export const REPORT_DISTANCE_EXEMPT_EMAILS: readonly string[] = ['demo@transitku.id'];
 
 /** Crowd report limits, the same as the server rules (decisions.md 2026-12-07). */
 export const REPORT_NOTE_MAX = 280;

@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason, follow-up.
 
+## 2026-12-10: Demo login is not blocked by report distance
+
+- **Decision:** the report form does not block the demo login (`REPORT_DISTANCE_EXEMPT_EMAILS` in `src/config/constants.ts`) by distance to the stop or bus, and does not mark its far FULL reports as list-only. GPS inside the service area and the 100 m accuracy check still apply.
+- **Reason:** live demos with a presenter away from the stop or bus. The server decides with its own list; see `docs/decisions.md` (2026-12-10) for the server side and the risk.
+
 ## 2026-12-05: Scope covers MJT and TMB buses
 
 - **Context:** the project brief only names Metro Jabar Trans (MJT), but the backend syncs two live bus sources: MJT (`sync_mjt_bandung.py`) and Trans Metro Bandung through BEMO Dishub (`sync_bemo_bandung.py`). Both are stored with `mode: "Bus Kota"`. Angkot and KRL exist only as seed rows (`ANG-05`, `KRL-BDR`) with no live data.
