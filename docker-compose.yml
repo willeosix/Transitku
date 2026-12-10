@@ -12,6 +12,10 @@ services:
     volumes:
       - transit_data:/pb_data
       - ./pocketbase/pb_hooks:/pb_hooks:ro
+    environment:
+      # Demo only: logins listed here (comma-separated emails) skip the report distance rules.
+      # Empty or unset: every report follows the rules. Set it in .env, not in this file.
+      REPORT_DISTANCE_EXEMPT_EMAILS: ${REPORT_DISTANCE_EXEMPT_EMAILS:-}
     networks:
       - transitku_net
 
@@ -21,10 +25,13 @@ services:
     restart: unless-stopped
     mem_limit: 192m
     cpus: 0.4
+    # A hook adds the login email to auth-refresh, for the gateway (pocketbase/account_hooks).
+    command: ["/usr/local/bin/pocketbase", "serve", "--http=0.0.0.0:8090", "--dir=/pb_data", "--hooksDir=/pb_hooks"]
     ports:
       - "8094:8090"
     volumes:
       - account_data:/pb_data
+      - ./pocketbase/account_hooks:/pb_hooks:ro
     networks:
       - transitku_net
 

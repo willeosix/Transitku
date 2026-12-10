@@ -87,12 +87,29 @@ function reject(code, message) {
   return { code: code, message: message };
 }
 
+// Demo only: emails listed in REPORT_DISTANCE_EXEMPT_EMAILS (comma-separated) skip the distance
+// rules. Case and spaces are ignored. An empty list exempts nobody.
+function parseEmailList(text) {
+  return String(text || "")
+    .split(",")
+    .map((email) => email.trim().toLowerCase())
+    .filter((email) => email.length > 0);
+}
+
+function isDistanceExempt(email, exemptEmails) {
+  const normalized = String(email || "").trim().toLowerCase();
+  return normalized.length > 0 && exemptEmails.indexOf(normalized) !== -1;
+}
+
 // Returns { code, message } for the API client, or null when the report is valid.
 // refs holds the records the report points at, loaded by the hook:
 //   refs.stop:    { latitude, longitude } of report.stop, or null when it does not exist;
 //   refs.vehicle: { latitude, longitude } of report.vehicle (its latest position), or null.
-function validateReport(report, refs) {
+// options.skipDistance: true for an exempt login; the stop or bus must still exist, and the
+// vehicle must still have a known position.
+function validateReport(report, refs, options) {
   refs = refs || {};
+  const checkDistance = !(options && options.skipDistance);
   if (REPORT_TYPES.indexOf(report.report_type) === -1) {
     return reject("invalid_type", "report_type wajib salah satu dari FULL, QUEUE, TRAFFIC.");
   }
@@ -119,7 +136,7 @@ function validateReport(report, refs) {
     if (!refs.stop) {
       return reject("stop_not_found", "Halte pada laporan tidak ditemukan.");
     }
-    if (distanceM(latitude, longitude, refs.stop.latitude, refs.stop.longitude) > QUEUE_MAX_DISTANCE_M) {
+    if (checkDistance && distanceM(latitude, longitude, refs.stop.latitude, refs.stop.longitude) > QUEUE_MAX_DISTANCE_M) {
       return reject("too_far_stop", "Lokasimu lebih dari " + QUEUE_MAX_DISTANCE_M + " m dari halte yang dilaporkan.");
     }
   }
@@ -134,7 +151,7 @@ function validateReport(report, refs) {
     if (!hasGps(refs.vehicle.latitude, refs.vehicle.longitude)) {
       return reject("vehicle_no_position", "Posisi bus belum diketahui, laporan FULL belum bisa dikirim.");
     }
-    if (distanceM(latitude, longitude, refs.vehicle.latitude, refs.vehicle.longitude) > FULL_MAX_DISTANCE_M) {
+    if (checkDistance && distanceM(latitude, longitude, refs.vehicle.latitude, refs.vehicle.longitude) > FULL_MAX_DISTANCE_M) {
       return reject("too_far_bus", "Lokasimu lebih dari " + FULL_MAX_DISTANCE_M + " m dari posisi bus terakhir.");
     }
   }
@@ -177,6 +194,8 @@ module.exports = {
   distanceM,
   trustScore,
   PHOTO_MAX_MB,
+  parseEmailList,
+  isDistanceExempt,
   validateReport,
   photoRejection,
 };

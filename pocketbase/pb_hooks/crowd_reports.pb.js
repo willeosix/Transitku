@@ -41,14 +41,22 @@ onRecordCreateRequest((e) => {
   }
   const refs = { stop: position("stops", report.stop), vehicle: position("vehicles", report.vehicle) };
 
-  const error = rules.validateReport(report, refs);
+  // Demo only: a login listed in REPORT_DISTANCE_EXEMPT_EMAILS skips the distance rules, and its far
+  // FULL reports keep the normal score. The gateway sets X-Auth-Email from the checked login token
+  // (requestInfo lowercases header names and turns "-" into "_").
+  const skipDistance = rules.isDistanceExempt(
+    e.requestInfo().headers["x_auth_email"],
+    rules.parseEmailList($os.getenv("REPORT_DISTANCE_EXEMPT_EMAILS"))
+  );
+
+  const error = rules.validateReport(report, refs, { skipDistance: skipDistance });
   if (error) {
     throw rejection(error);
   }
 
   // validateReport has already checked that a FULL report has a bus with a known position.
   const busDistanceM =
-    report.report_type === "FULL"
+    report.report_type === "FULL" && !skipDistance
       ? rules.distanceM(report.latitude, report.longitude, refs.vehicle.latitude, refs.vehicle.longitude)
       : undefined;
   record.set(

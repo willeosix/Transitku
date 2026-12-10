@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason, follow-up. Decisions about the mobile app are in `mobile/docs/decisions.md`.
 
+## 2026-12-10: Demo login may skip the report distance rules
+
+- **Context:** a live demo of crowd reports needs a presenter who is not standing at the stop or next to the bus.
+- **Decision:** logins listed in `REPORT_DISTANCE_EXEMPT_EMAILS` (transit-service environment, comma-separated, case ignored) skip the 150 m QUEUE and 500 m FULL limits, and their far FULL reports keep `trust_score` 90. Every other rule stays: GPS inside the service area, an existing stop or bus with a known position, length limits, `location_mocked` scoring 30. The variable is empty by default, which exempts nobody.
+- **How the server knows the login:** users live in account-service and reports in transit-service, which cannot read account-service tokens. A hook in account-service (`pocketbase/account_hooks/auth_email.pb.js`) adds `X-Auth-Email` to the auth-refresh response that the gateway already uses to check the token. The gateway (`auth_request_set`) sends that value on to transit-service and always overwrites a client's own `X-Auth-Email`.
+- **App:** `REPORT_DISTANCE_EXEMPT_EMAILS` in `mobile/src/config/constants.ts` lists the demo login, so the form does not block it by distance or mark far FULL reports as list-only. When the server list is empty, the server rejects the report and the form shows its reason. The 100 m GPS accuracy check still applies.
+- **Risk:** the demo password is public in `README.md`. While the server list contains it, anyone can report from anywhere in the service area and change live status. Keep the list empty outside demos. transit-service port 8093 is reachable without the gateway, so a request sent there directly can set its own `X-Auth-Email`; this matters only while the list is not empty.
+- **Tested (local docker compose, 2026-12-10, not on the STB):** list with the demo login, demo QUEUE about 670 m from the stop 200 (score 90); list with another email, demo login sending that email in its own `X-Auth-Email` 400 `too_far_stop`; empty list 400 `too_far_stop`. Unit tests: 46 Node tests, 147 Jest tests pass.
+
 ## 2026-12-08: Tighter QUEUE distance, lower trust for distant FULL reports
 
 - **Decision:** a QUEUE report must come from within 150 m of its stop (was 300 m). A FULL report is still rejected beyond 500 m from the bus, but from more than 300 m up to 500 m it is accepted with `trust_score` 50 (`TRUST_FULL_FAR`). Within 300 m it scores 90. A mocked location scores 30 at any distance.

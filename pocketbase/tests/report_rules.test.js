@@ -156,3 +156,34 @@ test("every rejection carries a stable code for apps", () => {
   assert.equal(rules.photoRejection("validation_file_size_limit").code, "photo_too_large");
   assert.equal(rules.photoRejection("something_else").code, "photo_invalid");
 });
+
+test("exempt email list ignores case, spaces and empty entries", () => {
+  assert.deepEqual(rules.parseEmailList(" Demo@TransitKu.id , ,b@x.id"), ["demo@transitku.id", "b@x.id"]);
+  assert.deepEqual(rules.parseEmailList(""), []);
+  assert.deepEqual(rules.parseEmailList(undefined), []);
+});
+
+test("only a listed login is exempt from the distance rules", () => {
+  const list = rules.parseEmailList("demo@transitku.id");
+  assert.equal(rules.isDistanceExempt("DEMO@transitku.id", list), true);
+  assert.equal(rules.isDistanceExempt("rina@transitku.id", list), false);
+  assert.equal(rules.isDistanceExempt("", list), false);
+  assert.equal(rules.isDistanceExempt("demo@transitku.id", []), false);
+});
+
+test("exempt login may report a far stop or bus", () => {
+  const far = { stop: FAR, vehicle: FAR };
+  const queue = { ...valid, report_type: "QUEUE", vehicle: "", stop: "stop1" };
+  assert.equal(rules.validateReport(queue, far, { skipDistance: true }), null);
+  assert.equal(rules.validateReport(valid, far, { skipDistance: true }), null);
+  assert.equal(rules.validateReport(valid, far).code, "too_far_bus");
+});
+
+test("exempt login still needs GPS in the service area and an existing stop or bus", () => {
+  const skip = { skipDistance: true };
+  assert.equal(rules.validateReport({ ...valid, latitude: 0, longitude: 0 }, refsNear, skip).code, "gps_required");
+  assert.equal(rules.validateReport({ ...valid, latitude: -6.2, longitude: 106.8 }, refsNear, skip).code, "outside_area");
+  assert.equal(rules.validateReport(valid, { stop: NEAR, vehicle: null }, skip).code, "vehicle_not_found");
+  const queue = { ...valid, report_type: "QUEUE", vehicle: "", stop: "stop1" };
+  assert.equal(rules.validateReport(queue, { stop: null, vehicle: NEAR }, skip).code, "stop_not_found");
+});
