@@ -20,6 +20,7 @@ import {
   REPORT_BUS_CHOICES,
   REPORT_BUS_MAX_M,
   REPORT_BUS_TRUSTED_M,
+  REPORT_DEMO_MODE,
   REPORT_NOTE_MAX,
   REPORT_QUEUE_MAX_M,
   STOP_PICKER_COUNT,
@@ -33,7 +34,7 @@ import { useI18n } from '../../src/i18n';
 import { Icon, IconName } from '../../src/icons/Icon';
 import { classifyApiError, ReportRejectReason, reportRejectReason } from '../../src/logic/errors';
 import { distanceParts, noBreakHyphens } from '../../src/logic/format';
-import { distanceKm } from '../../src/logic/geo';
+import { distanceKm, isWithinBandung } from '../../src/logic/geo';
 import { isListOnlyReport, reportBlock, ReportErrors, validateReport } from '../../src/logic/reports';
 import { onRoute } from '../../src/logic/route';
 import { filterStops, hasStopQuery } from '../../src/logic/search';
@@ -194,8 +195,8 @@ export default function NewReportScreen() {
 
   const chosenBus = vehicleId ? live.vehicles.find((v) => v.id === vehicleId) ?? null : null;
   const target = type === 'QUEUE' ? stop : type === 'FULL' ? chosenBus : null;
-  const block = reportBlock(type, gps, target, location.accuracyM);
-  const listOnly = !block && isListOnlyReport(type, gps, target);
+  const block = reportBlock(type, gps, target, location.accuracyM, REPORT_DEMO_MODE);
+  const listOnly = !block && isListOnlyReport(type, gps, target, REPORT_DEMO_MODE);
   const nearGps = useMemo(() => (gps ? nearestStops(live.stops, gps, 1)[0]?.stop ?? null : null), [gps, live.stops]);
 
   const keepDraft = () => reportDraft.set({ type, level, vehicleId, stopId, note, reporterName, photoUri });
@@ -283,6 +284,10 @@ export default function NewReportScreen() {
   const locating = !gps && location.permission === 'granted' && location.fix === 'locating';
   const gpsLine = (() => {
     if (locating) return t('form.gpsLocating');
+    // Demo mode sends reports without GPS or from outside Bandung; say what is really attached.
+    if (REPORT_DEMO_MODE && (!gps || !isWithinBandung(gps))) {
+      return t(gps ? 'form.demo.gpsOutside' : 'form.demo.noGps');
+    }
     switch (block?.kind) {
       case 'noGps':
         return t('form.block.noGps');
@@ -463,6 +468,17 @@ export default function NewReportScreen() {
               <Icon name="state-gangguan" size={24} />
               <T variant="secondary" style={{ color: c.crowdHighText, flex: 1 }}>
                 {sendError.kind === 'failed' ? t('form.failed') : sendError.text}
+              </T>
+            </View>
+          ) : null}
+          {REPORT_DEMO_MODE ? (
+            <View style={[styles.banner, { backgroundColor: c.primarySoft }]}>
+              <Icon name="info" size={24} />
+              <T variant="secondary" style={{ color: c.onPrimarySoft, flex: 1 }}>
+                {t('form.demoMode', {
+                  queue: distanceText(REPORT_QUEUE_MAX_M / 1000),
+                  bus: distanceText(REPORT_BUS_MAX_M / 1000),
+                })}
               </T>
             </View>
           ) : null}

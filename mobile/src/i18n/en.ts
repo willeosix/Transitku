@@ -274,6 +274,10 @@ export const en: Record<StringKey, string> = {
   'form.block.tooFarStop': 'You are {distance} from this stop. Queue reports need you within {max}.',
   'form.block.tooFarBus': 'This bus is {distance} from you. Full-bus reports need the bus within {max}.',
   'form.block.inaccurate': 'Your location is not precise yet (± {distance}). Try an open spot, then tap Try again.',
+  'form.demoMode':
+    'Demo mode: reports can be sent from anywhere. In the real app, queue reports need you within {queue} of the stop, and full-bus reports need the bus within {bus}.',
+  'form.demo.noGps': 'Location not attached.',
+  'form.demo.gpsOutside': 'Location outside Bandung attached.',
   'form.listOnly': 'The bus is more than {max} from you. Your report is still sent and listed in Reports, but it does not change the bus status.',
   'form.busAway': '± {distance} from you',
   'form.stopDistance': '{distance} from you',

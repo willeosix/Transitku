@@ -2,6 +2,11 @@
 
 Newest first. Each entry: date, decision, reason, follow-up.
 
+## 2026-12-11: Report demo mode
+
+- **Decision:** `EXPO_PUBLIC_REPORT_DEMO_MODE=on` (`REPORT_DEMO_MODE` in `src/config/constants.ts`) lets the report form skip every location rule, for the demo video. The form shows a note above the send button: demo mode, and the real limits (150 m to the stop, 500 m to the bus). The server needs `REPORT_DEMO_MODE=on` too; see `docs/decisions.md` (2026-12-11).
+- **Honesty:** the location line says "Lokasi tidak terlampir" or "Lokasi di luar Bandung terlampir" instead of claiming a Bandung location.
+
 ## 2026-12-05: Scope covers MJT and TMB buses
 
 - **Context:** the project brief only names Metro Jabar Trans (MJT), but the backend syncs two live bus sources: MJT (`sync_mjt_bandung.py`) and Trans Metro Bandung through BEMO Dishub (`sync_bemo_bandung.py`). Both are stored with `mode: "Bus Kota"`. Angkot and KRL exist only as seed rows (`ANG-05`, `KRL-BDR`) with no live data.

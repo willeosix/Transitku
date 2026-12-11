@@ -91,3 +91,24 @@ describe('reportBlock', () => {
     expect('location_mocked' in buildReportBody(base)).toBe(false);
   });
 });
+
+describe('demo mode', () => {
+  const here = { latitude: -6.9218, longitude: 107.6071 };
+  const farAway = { latitude: -6.9318, longitude: 107.6071 }; // about 1.1 km south
+  const between = { latitude: -6.9218 - 400 / 111195, longitude: 107.6071 }; // about 400 m south
+  const jakarta = { latitude: -6.2, longitude: 106.8 };
+
+  it('lets a report through from any distance, place or accuracy, even without GPS', () => {
+    expect(reportBlock('QUEUE', here, farAway, null, true)).toBeNull();
+    expect(reportBlock('FULL', jakarta, farAway, 500, true)).toBeNull();
+    expect(reportBlock('QUEUE', null, farAway, null, true)).toBeNull();
+  });
+  it('keeps the rules when off', () => {
+    expect(reportBlock('FULL', here, farAway)?.kind).toBe('tooFar');
+    expect(reportBlock('QUEUE', null, farAway)?.kind).toBe('noGps');
+  });
+  it('does not mark a far full-bus report as list-only', () => {
+    expect(isListOnlyReport('FULL', here, between)).toBe(true);
+    expect(isListOnlyReport('FULL', here, between, true)).toBe(false);
+  });
+});
