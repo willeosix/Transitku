@@ -12,6 +12,10 @@ services:
     volumes:
       - transit_data:/pb_data
       - ./pocketbase/pb_hooks:/pb_hooks:ro
+    environment:
+      # Demo only: "on" accepts crowd reports from anywhere (no location rules). Set it in .env.
+      # Anything else, or unset, keeps the rules.
+      REPORT_DEMO_MODE: ${REPORT_DEMO_MODE:-off}
     networks:
       - transitku_net
 

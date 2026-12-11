@@ -41,20 +41,28 @@ onRecordCreateRequest((e) => {
   }
   const refs = { stop: position("stops", report.stop), vehicle: position("vehicles", report.vehicle) };
 
-  const error = rules.validateReport(report, refs);
+  // Demo mode for recording the app (REPORT_DEMO_MODE=on): no location rules, and every report
+  // changes live status. Off unless the variable is exactly "on".
+  const demo = rules.isDemoMode($os.getenv("REPORT_DEMO_MODE"));
+
+  const error = rules.validateReport(report, refs, { demo: demo });
   if (error) {
     throw rejection(error);
   }
 
-  // validateReport has already checked that a FULL report has a bus with a known position.
-  const busDistanceM =
-    report.report_type === "FULL"
-      ? rules.distanceM(report.latitude, report.longitude, refs.vehicle.latitude, refs.vehicle.longitude)
-      : undefined;
-  record.set(
-    "trust_score",
-    rules.trustScore(report.latitude, report.longitude, record.getBool("location_mocked"), busDistanceM)
-  );
+  if (demo) {
+    record.set("trust_score", rules.TRUST_IN_BANDUNG);
+  } else {
+    // validateReport has already checked that a FULL report has a bus with a known position.
+    const busDistanceM =
+      report.report_type === "FULL"
+        ? rules.distanceM(report.latitude, report.longitude, refs.vehicle.latitude, refs.vehicle.longitude)
+        : undefined;
+    record.set(
+      "trust_score",
+      rules.trustScore(report.latitude, report.longitude, record.getBool("location_mocked"), busDistanceM)
+    );
+  }
   // Nobody reviews reports yet, so none is marked as verified.
   record.set("is_verified", false);
 
