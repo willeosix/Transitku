@@ -76,7 +76,7 @@ mobile/
 Seluruh komunikasi jaringan terpusat di `src/services/api.ts`:
 
 - **Base URL:** `https://aglio.stei.site/api/v1`
-- **Header Wajib:** `X-API-Key: transitku-637e9facc71d864b`
+- **Header Wajib:** `X-API-Key: <kunci aplikasi>` (dari `EXPO_PUBLIC_API_KEY`, tidak disimpan di repo)
 - **Header Sesi Login:** `Authorization: Bearer <token>` (otomatis dari `AsyncStorage`)
 
 | Method | Endpoint | Kegunaan |
@@ -95,11 +95,27 @@ Seluruh komunikasi jaringan terpusat di `src/services/api.ts`:
 
 ## Cara Menjalankan
 
+1. Salin `.env.example` menjadi `.env.local`, lalu isi `EXPO_PUBLIC_API_KEY` dan kunci mitra (minta ke pengelola gateway, jangan di-commit).
+2. Jalankan:
+
 ```bash
 cd mobile
 npm install
 npx expo start -c
 ```
+
+### Build APK rilis (EAS)
+
+`.env.local` tidak ikut di-upload ke EAS. Simpan kunci sekali sebagai variabel EAS environment `production`, lalu build:
+
+```bash
+npx eas-cli@latest env:create --environment production --visibility sensitive --name EXPO_PUBLIC_API_KEY --value <kunci>
+npx eas-cli@latest env:create --environment production --visibility sensitive --name EXPO_PUBLIC_JEJAKBANDUNG_API_KEY --value <kunci>
+npx eas-cli@latest env:create --environment production --visibility sensitive --name EXPO_PUBLIC_LOKACERITA_API_KEY --value <kunci>
+npx eas-cli@latest build -p android --profile release
+```
+
+Profil `release` di `eas.json` menghasilkan APK, memakai URL https gateway, dan mengunci mode demo laporan ke `off`. Kunci `EXPO_PUBLIC_*` tetap tertanam di APK; yang melindungi data adalah login JWT dan rate limit gateway.
 
 Pengecekan TypeScript & kompatibilitas SDK:
 

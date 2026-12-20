@@ -73,10 +73,7 @@ Dokumentasi interaktif (Swagger UI): **`https://aglio.stei.site/api/docs/`**. Sp
 ## 3. Akses Lintas Kelompok (Open Host Service)
 
 Setiap permintaan ke endpoint data wajib menyertakan salah satu header autentikasi berikut:
-1. **Header `X-API-Key`:**
-   - Aplikasi Mobile TransitKu: `transitku-637e9facc71d864b`
-   - Mitra Tourism (JejakBandung): `jejakbandung-cf45da6b36ae9000`
-   - Mitra Education (LokaCerita): `lokacerita-7a8b9c0d1e2f3a4b`
+1. **Header `X-API-Key`:** satu kunci per kelompok (aplikasi TransitKu, JejakBandung, LokaCerita), terdaftar di `gateway/nginx.conf`. Kelompok yang membutuhkan akses mendaftar di API Registry K02 lalu menerima kuncinya secara pribadi dari pengelola TransitKu. Kunci yang disalahgunakan dicabut dari `nginx.conf` lalu `nginx -s reload`, tanpa menghentikan layanan lain.
 2. **Pengguna Aplikasi Mobile (`Authorization: Bearer <token>`):**
    - Login pada `POST https://aglio.stei.site/api/v1/auth/login` menggunakan akun demo (`demo@transitku.id` / `transitku123`).
 
@@ -87,20 +84,42 @@ Setiap permintaan ke endpoint data wajib menyertakan salah satu header autentika
 ### Mengambil Posisi & Status Kepadatan Armada Live
 ```bash
 curl -X GET "https://aglio.stei.site/api/v1/vehicles?expand=corridor" \
-  -H "X-API-Key: transitku-637e9facc71d864b"
+  -H "X-API-Key: <API_KEY>"
 ```
 
 ### Mencari Shelter di Area Wisata (Mitra JejakBandung)
 ```bash
 curl -X GET "https://aglio.stei.site/api/v1/stops?filter=(zone_tag='tourism')" \
-  -H "X-API-Key: jejakbandung-cf45da6b36ae9000"
+  -H "X-API-Key: <API_KEY>"
 ```
 
 ### Mencari Koridor Ramah Pelajar (Mitra LokaCerita)
 ```bash
 curl -X GET "https://aglio.stei.site/api/v1/corridors?filter=(student_friendly=true)" \
-  -H "X-API-Key: lokacerita-7a8b9c0d1e2f3a4b"
+  -H "X-API-Key: <API_KEY>"
 ```
+
+---
+
+## 4a. Kesepakatan Integrasi SET C
+
+Kesepakatan tertulis antara TransitKu, JejakBandung, dan LokaCerita. Panduan lengkap ada di [`README.txt`](README.txt).
+
+**TransitKu sebagai penyedia** (dipakai kedua mitra):
+
+| Mitra | Endpoint TransitKu | Format | Batas pemanggilan |
+|---|---|---|---|
+| JejakBandung | `GET /stops`, `GET /stops/nearby`, `GET /stops/{id}/arrivals` | JSON `{ count, items[] }` | 10 permintaan/detik per IP (burst 20), balasan 429 bila terlampaui |
+| LokaCerita | `GET /corridors`, `GET /stops`, `GET /vehicles` | JSON PocketBase (`items[]`) | 10 permintaan/detik per IP (burst 20), balasan 429 bila terlampaui |
+
+**TransitKu sebagai pengguna** (dipanggil langsung dari aplikasi mobile, `mobile/src/services/partnerService.ts`):
+
+| Mitra | Endpoint mitra | Format | Pola pemanggilan |
+|---|---|---|---|
+| JejakBandung (`https://jejakbandung.stei.site/api`) | `GET /places?perPage=100`, `GET /reviews` (2 ulasan terverifikasi per tempat) | JSON PocketBase (`items[]`) | Timeout 4 detik; `/places` sekali saat aplikasi dibuka dan dimuat ulang paling cepat tiap 15 menit; `/reviews` hanya saat lembar tempat dibuka |
+| LokaCerita (`https://derren.stei.site/api/v1`) | `GET /locations?city=bandung` | JSON (`items[]`) | Timeout 4 detik; sekali saat aplikasi dibuka dan dimuat ulang paling cepat tiap 15 menit |
+
+**Kontak:** TransitKu: Christian Wilfredo Pakpahan (backend, kunci API) dan Nicholas Putra Halim (aplikasi mobile). Mitra: perwakilan kelompok JejakBandung dan LokaCerita sesuai entri API Registry K02.
 
 ---
 

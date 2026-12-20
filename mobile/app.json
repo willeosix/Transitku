@@ -14,9 +14,11 @@
       }
     },
     "android": {
+      "package": "site.stei.aglio.transitku",
+      "versionCode": 1,
       "permissions": [
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_FINE_LOCATION"
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION"
       ],
       "adaptiveIcon": {
         "backgroundColor": "#FAFAFA",
@@ -60,6 +62,12 @@
     ],
     "experiments": {
       "typedRoutes": true
-    }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "5f338706-1824-4120-93d9-2c0cfffd6e71"
+      }
+    },
+    "owner": "nicholashalim28"
   }
 }

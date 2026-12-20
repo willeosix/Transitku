@@ -2,6 +2,13 @@
 
 Newest first. Each entry: date, decision, reason, follow-up.
 
+## 2026-12-18: Release APK for the lecturer, keys out of the source
+
+- **Decision (Nicholas):** one release build only (`eas.json` profile `release`: APK, https gateway, `EXPO_PUBLIC_REPORT_DEMO_MODE=off`). The demo video is already recorded, so no demo build. `android.package` `site.stei.aglio.transitku`, `versionCode` 1.
+- **Keys stay in the app (option C, chosen over a partner proxy off the STB):** the gateway key moved from `src/services/api.ts` to `EXPO_PUBLIC_API_KEY`. All three `EXPO_PUBLIC_*` keys come from `mobile/.env.local` in development and from the EAS environment `production` (visibility sensitive) in release builds, never from the repo.
+- **Known limit, stated in the report:** every `EXPO_PUBLIC_*` value is embedded in the APK and can be unpacked. The gateway key only identifies the app; writes are protected by JWT and the gateway rate limits. Moving partner keys behind a server proxy is the fix if the app goes public.
+- **Repo:** the gateway keys were removed from the root `README.md` and `.env.example`; examples use `<API_KEY>`. `docker-compose.yml` defaults `REPORT_DEMO_MODE` to `off`.
+
 ## 2026-12-11: Report demo mode
 
 - **Decision:** `EXPO_PUBLIC_REPORT_DEMO_MODE=on` (`REPORT_DEMO_MODE` in `src/config/constants.ts`) lets the report form skip every location rule, for the demo video. The form shows a note above the send button: demo mode, and the real limits (150 m to the stop, 500 m to the bus). The server needs `REPORT_DEMO_MODE=on` too; see `docs/decisions.md` (2026-12-11).
@@ -19,7 +26,7 @@ Newest first. Each entry: date, decision, reason, follow-up.
 - **Context:** the API only gives `Vehicle.eta_next_stop_min` (minutes to the vehicle's own next stop). There is no ETA to a specific stop, so the home screen cannot answer "when does the bus reach my stop?" from the data as it is.
 - **Decision:** option A. The app estimates the ETA to the selected stop: place the vehicle on the corridor's stop sequence, sum the distance along the stops up to the user's stop, divide by an average bus speed kept in the constants file. The value is always shown with the "Perkiraan" tag.
 - **Reason:** works without a backend change before the deadline; the logic is pure and unit-testable (phase 3).
-- **Follow-up:** option B, a per-stop ETA computed in the backend (`telemetry_worker.py`), to be raised with Christian when the backend is next changed. When it exists, the app uses it and drops its own estimate.
+- **Follow-up:** option B, a per-stop ETA computed in the backend (`telemetry_worker.py`), for a later backend change. When it exists, the app uses it and drops its own estimate.
 
 ## 2026-12-05: Home screen scope
 
@@ -51,7 +58,7 @@ Newest first. Each entry: date, decision, reason, follow-up.
 
 - **Context:** `eta_next_stop_min` is the distance from the bus to its nearest stop on the corridor, in any direction, plus `slot*4+1` minutes (`telemetry_worker.py:160`). It is not the ETA to the user's stop. The old design showed it as a large "4 mnt ke halte berikutnya", which read as the ETA to the user's stop. The vehicle record has no next-stop field.
 - **Decision:** the Bus dipilih sheet shows direction ("Menuju <terminal>"), crowding with a "Perkiraan" tag, and a row "Halte berikutnya: <nama>, ± <n> mnt". The large ETA number is removed.
-- **Dependency:** the row needs a backend field `next_stop`, derived from `stops.sequence` and the bus's direction of travel, and an ETA without the `slot*4` offset. Until both exist, the app hides the row and shows only direction and crowding. To ask Christian.
+- **Dependency:** the row needs a backend field `next_stop`, derived from `stops.sequence` and the bus's direction of travel, and an ETA without the `slot*4` offset. Until both exist, the app hides the row and shows only direction and crowding. Requested from the backend.
 - **Reminder button:** "Ingatkan sebelum bus tiba" stays in the Bus dipilih design. It needs an ETA from this bus to the user's stop (per-stop ETA, same backend request). Until that exists, the app hides the button; the reminder on Detail koridor (based on headway) is unaffected.
 
 ## 2026-12-06: Laporan tab, honest labels and optional bus (deviations from phase 1)
@@ -61,7 +68,7 @@ Newest first. Each entry: date, decision, reason, follow-up.
 - **Decision 2:** a bus is required only for "Bus penuh". "Antrean halte" asks for a stop (nearest stop preselected). "Macet" uses the GPS location only.
 - **Decision 3:** the report form is a full screen, not a sheet (long form, keyboard, predictable back).
 - **Decision 4 (added after review):** the list gets filter chips Semua / Bus penuh / Antrean / Macet. New feature in phase 1. It filters on the existing `report_type` field on the client, so no API change is needed.
-- **For Christian:** `crowd_reports.createRule` is empty (anyone can post without login) and the score is set by the client, so it can be spoofed. Scoring and verification belong on the server.
+- **Backend gap at the time:** `crowd_reports.createRule` is empty (anyone can post without login) and the score is set by the client, so it can be spoofed. Scoring and verification belong on the server.
 
 ## 2026-12-07: Stops for both directions, next_stop and honest ETA (backend)
 
