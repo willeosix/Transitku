@@ -55,6 +55,12 @@ export const REPORT_BUS_MAX_M = 500;
 export const REPORT_BUS_TRUSTED_M = 300;
 /** A position less accurate than this (GPS accuracy radius) cannot be used for a report. */
 export const REPORT_GPS_ACCURACY_MAX_M = 100;
+/**
+ * Demo recordings only: EXPO_PUBLIC_REPORT_DEMO_MODE=on in mobile/.env.local. The form then skips every
+ * location rule and says so. The server must run with REPORT_DEMO_MODE=on too, or it rejects far reports.
+ * Expo inlines EXPO_PUBLIC_* at bundle time: restart `npx expo start -c` after changing it.
+ */
+export const REPORT_DEMO_MODE = (process.env.EXPO_PUBLIC_REPORT_DEMO_MODE ?? '').trim().toLowerCase() === 'on';
 
 /** Crowd report limits, the same as the server rules (decisions.md 2026-12-07). */
 export const REPORT_NOTE_MAX = 280;

@@ -156,3 +156,34 @@ test("every rejection carries a stable code for apps", () => {
   assert.equal(rules.photoRejection("validation_file_size_limit").code, "photo_too_large");
   assert.equal(rules.photoRejection("something_else").code, "photo_invalid");
 });
+
+test("demo mode is on only for the exact value on", () => {
+  assert.equal(rules.isDemoMode("on"), true);
+  assert.equal(rules.isDemoMode(" ON "), true);
+  assert.equal(rules.isDemoMode("off"), false);
+  assert.equal(rules.isDemoMode("true"), false);
+  assert.equal(rules.isDemoMode(""), false);
+  assert.equal(rules.isDemoMode(undefined), false);
+});
+
+test("demo mode accepts reports from anywhere, even without GPS", () => {
+  const demo = { demo: true };
+  const far = { stop: FAR, vehicle: FAR };
+  const queue = { ...valid, report_type: "QUEUE", vehicle: "", stop: "stop1" };
+  assert.equal(rules.validateReport(queue, far, demo), null);
+  assert.equal(rules.validateReport(valid, far, demo), null);
+  assert.equal(rules.validateReport({ ...valid, latitude: 0, longitude: 0 }, far, demo), null);
+  assert.equal(rules.validateReport({ ...valid, latitude: -6.2, longitude: 106.8 }, far, demo), null);
+  assert.equal(rules.validateReport(valid, { stop: NEAR, vehicle: { latitude: 0, longitude: 0 } }, demo), null);
+  assert.equal(rules.validateReport(valid, far).code, "too_far_bus");
+});
+
+test("demo mode still needs a known type, stop or bus, and length limits", () => {
+  const demo = { demo: true };
+  assert.equal(rules.validateReport({ ...valid, report_type: "X" }, refsNear, demo).code, "invalid_type");
+  assert.equal(rules.validateReport({ ...valid, vehicle: "" }, refsNear, demo).code, "vehicle_required");
+  assert.equal(rules.validateReport(valid, { stop: NEAR, vehicle: null }, demo).code, "vehicle_not_found");
+  const queue = { ...valid, report_type: "QUEUE", vehicle: "", stop: "stop1" };
+  assert.equal(rules.validateReport(queue, { stop: null, vehicle: NEAR }, demo).code, "stop_not_found");
+  assert.equal(rules.validateReport({ ...valid, note: "x".repeat(281) }, refsNear, demo).code, "note_too_long");
+});

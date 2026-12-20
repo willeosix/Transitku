@@ -2,6 +2,15 @@
 
 Newest first. Each entry: date, decision, reason, follow-up. Decisions about the mobile app are in `mobile/docs/decisions.md`.
 
+## 2026-12-11: Demo mode for crowd reports
+
+- **Context:** the demo video shows sending crowd reports, recorded away from the stops and buses.
+- **Decision:** `REPORT_DEMO_MODE=on` on transit-service (from `.env`, default `off`) skips every location rule: GPS required, service area, 150 m to the stop, 500 m to the bus, bus position known. Every report then scores 90 (`TRUST_IN_BANDUNG`), so it changes live status. Still checked: report type, the stop or bus exists, note and name length, photo type and size. Any value other than `on` keeps the rules.
+- **App:** `EXPO_PUBLIC_REPORT_DEMO_MODE=on` in `mobile/.env.local` lets the form skip the same rules and shows a note that this is demo mode and what the real limits are. The location line says when no location, or one outside Bandung, is attached.
+- **Risk:** while on, any logged-in user can report from anywhere. Keep it off on the STB.
+- **Replaces:** the per-login exemption on branch `feat/demo-report-bypass`, which was not merged.
+- **Tested (local docker compose, 2026-12-11, not on the STB):** on: QUEUE from Jakarta 200 (score 90), FULL without GPS 200 (score 90), QUEUE without GPS 200 (score 90); off: QUEUE from Jakarta 400 `outside_area`, FULL without GPS 400 `gps_required`. Unit tests: 45 Node tests, 146 Jest tests pass.
+
 ## 2026-12-08: Tighter QUEUE distance, lower trust for distant FULL reports
 
 - **Decision:** a QUEUE report must come from within 150 m of its stop (was 300 m). A FULL report is still rejected beyond 500 m from the bus, but from more than 300 m up to 500 m it is accepted with `trust_score` 50 (`TRUST_FULL_FAR`). Within 300 m it scores 90. A mocked location scores 30 at any distance.

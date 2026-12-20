@@ -285,6 +285,10 @@ export const id = {
   'form.block.tooFarStop': 'Kamu {distance} dari halte ini. Lapor antrean hanya bisa dalam jarak {max}.',
   'form.block.tooFarBus': 'Bus ini {distance} dari kamu. Lapor bus penuh hanya bisa saat bus dalam jarak {max}.',
   'form.block.inaccurate': 'Lokasimu belum akurat (± {distance}). Coba di tempat terbuka, lalu ketuk Coba lagi.',
+  'form.demoMode':
+    'Mode demo: laporan bisa dikirim dari mana saja. Di aplikasi sebenarnya, lapor antrean hanya bisa dalam jarak {queue} dari halte, dan lapor bus penuh hanya saat bus dalam jarak {bus}.',
+  'form.demo.noGps': 'Lokasi tidak terlampir.',
+  'form.demo.gpsOutside': 'Lokasi di luar Bandung terlampir.',
   'form.listOnly': 'Bus lebih dari {max} dari kamu. Laporan tetap terkirim dan tampil di Laporan, tapi tidak mengubah status bus.',
   'form.busAway': '± {distance} dari kamu',
   'form.stopDistance': '{distance} dari kamu',

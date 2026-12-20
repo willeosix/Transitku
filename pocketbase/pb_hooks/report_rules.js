@@ -87,29 +87,40 @@ function reject(code, message) {
   return { code: code, message: message };
 }
 
+// Demo mode for recording the app: REPORT_DEMO_MODE=on on transit-service. Any other value is off.
+// While on, reports are accepted from anywhere, with or without GPS, and always score TRUST_IN_BANDUNG.
+function isDemoMode(value) {
+  return String(value || "").trim().toLowerCase() === "on";
+}
+
 // Returns { code, message } for the API client, or null when the report is valid.
 // refs holds the records the report points at, loaded by the hook:
 //   refs.stop:    { latitude, longitude } of report.stop, or null when it does not exist;
 //   refs.vehicle: { latitude, longitude } of report.vehicle (its latest position), or null.
-function validateReport(report, refs) {
+// options.demo: true in demo mode (isDemoMode), which skips every location rule.
+function validateReport(report, refs, options) {
   refs = refs || {};
   if (REPORT_TYPES.indexOf(report.report_type) === -1) {
     return reject("invalid_type", "report_type wajib salah satu dari FULL, QUEUE, TRAFFIC.");
   }
 
+  // Demo mode (REPORT_DEMO_MODE): no location rule at all. The stop or bus must still exist.
+  const demo = Boolean(options && options.demo);
   const latitude = report.latitude || 0;
   const longitude = report.longitude || 0;
-  if (latitude === 0 && longitude === 0) {
-    return reject("gps_required", "Lokasi GPS wajib dikirim (latitude dan longitude).");
-  }
-  if (latitude === 0 || longitude === 0) {
-    return reject("gps_incomplete", "latitude dan longitude harus dikirim bersama.");
-  }
-  if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
-    return reject("gps_invalid", "Koordinat di luar rentang yang valid.");
-  }
-  if (!isInBandung(latitude, longitude)) {
-    return reject("outside_area", "Lokasi di luar area layanan Metro Jabar Trans.");
+  if (!demo) {
+    if (latitude === 0 && longitude === 0) {
+      return reject("gps_required", "Lokasi GPS wajib dikirim (latitude dan longitude).");
+    }
+    if (latitude === 0 || longitude === 0) {
+      return reject("gps_incomplete", "latitude dan longitude harus dikirim bersama.");
+    }
+    if (latitude < -90 || latitude > 90 || longitude < -180 || longitude > 180) {
+      return reject("gps_invalid", "Koordinat di luar rentang yang valid.");
+    }
+    if (!isInBandung(latitude, longitude)) {
+      return reject("outside_area", "Lokasi di luar area layanan Metro Jabar Trans.");
+    }
   }
 
   if (report.report_type === "QUEUE") {
@@ -119,7 +130,7 @@ function validateReport(report, refs) {
     if (!refs.stop) {
       return reject("stop_not_found", "Halte pada laporan tidak ditemukan.");
     }
-    if (distanceM(latitude, longitude, refs.stop.latitude, refs.stop.longitude) > QUEUE_MAX_DISTANCE_M) {
+    if (!demo && distanceM(latitude, longitude, refs.stop.latitude, refs.stop.longitude) > QUEUE_MAX_DISTANCE_M) {
       return reject("too_far_stop", "Lokasimu lebih dari " + QUEUE_MAX_DISTANCE_M + " m dari halte yang dilaporkan.");
     }
   }
@@ -131,10 +142,10 @@ function validateReport(report, refs) {
     if (!refs.vehicle) {
       return reject("vehicle_not_found", "Bus pada laporan tidak ditemukan.");
     }
-    if (!hasGps(refs.vehicle.latitude, refs.vehicle.longitude)) {
+    if (!demo && !hasGps(refs.vehicle.latitude, refs.vehicle.longitude)) {
       return reject("vehicle_no_position", "Posisi bus belum diketahui, laporan FULL belum bisa dikirim.");
     }
-    if (distanceM(latitude, longitude, refs.vehicle.latitude, refs.vehicle.longitude) > FULL_MAX_DISTANCE_M) {
+    if (!demo && distanceM(latitude, longitude, refs.vehicle.latitude, refs.vehicle.longitude) > FULL_MAX_DISTANCE_M) {
       return reject("too_far_bus", "Lokasimu lebih dari " + FULL_MAX_DISTANCE_M + " m dari posisi bus terakhir.");
     }
   }
@@ -177,6 +188,7 @@ module.exports = {
   distanceM,
   trustScore,
   PHOTO_MAX_MB,
+  isDemoMode,
   validateReport,
   photoRejection,
 };

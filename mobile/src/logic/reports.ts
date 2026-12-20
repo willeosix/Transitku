@@ -22,13 +22,16 @@ export type ReportBlock =
  * `target` is the chosen stop (QUEUE) or bus (FULL); null when none is chosen yet.
  * `accuracyM` is the GPS accuracy radius; a rough fix cannot prove where the user is.
  * Unknown accuracy (null) is allowed, because some devices do not report it.
+ * `demo` (REPORT_DEMO_MODE) skips every location rule, for demo recordings.
  */
 export function reportBlock(
   type: ReportType,
   gps: LatLng | null,
   target: LatLng | null,
-  accuracyM: number | null = null
+  accuracyM: number | null = null,
+  demo = false
 ): ReportBlock | null {
+  if (demo) return null;
   if (!gps) return { kind: 'noGps' };
   if (!isWithinBandung(gps)) return { kind: 'outside' };
   if (accuracyM !== null && accuracyM > REPORT_GPS_ACCURACY_MAX_M) {
@@ -43,9 +46,15 @@ export function reportBlock(
 /**
  * True when a full-bus report is allowed but too far from the bus to change live status
  * (the server gives it a trust score below REPORT_MIN_TRUST). The form says so before sending.
+ * Never true in demo mode, where the server scores every report as trusted.
  */
-export function isListOnlyReport(type: ReportType, gps: LatLng | null, target: LatLng | null): boolean {
-  if (type !== 'FULL' || !gps || !target) return false;
+export function isListOnlyReport(
+  type: ReportType,
+  gps: LatLng | null,
+  target: LatLng | null,
+  demo = false
+): boolean {
+  if (demo || type !== 'FULL' || !gps || !target) return false;
   const meters = distanceKm(gps, target) * 1000;
   return meters > REPORT_BUS_TRUSTED_M && meters <= REPORT_BUS_MAX_M;
 }
