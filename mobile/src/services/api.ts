@@ -12,7 +12,15 @@ export const API_BASE_URL = (process.env.EXPO_PUBLIC_API_BASE_URL || DEFAULT_API
   /\/+$/,
   ''
 );
-export const API_KEY = 'transitku-637e9facc71d864b';
+// The gateway key identifies this app; it is not a secret once the APK ships (anyone can unpack it).
+// It stays out of the source so it can be rotated without a code change: mobile/.env.local for
+// development, an EAS environment variable for release builds. Writes are protected by the login
+// token and the gateway rate limits, not by this key. Missing key: every data request gets 401,
+// which the screens show as a sign-in/access error.
+export const API_KEY = (process.env.EXPO_PUBLIC_API_KEY ?? '').trim();
+if (__DEV__ && !API_KEY) {
+  console.warn('EXPO_PUBLIC_API_KEY is not set: the gateway will answer 401. See mobile/.env.example.');
+}
 
 export const api = axios.create({
   baseURL: API_BASE_URL,
